@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachCpuDropOnUpload } from '../tile-stream-manager.js';
-import { getDistrictLandmarkCurations } from '../districts/registry.js';
+import { getDistrictBuildingExclusions, getDistrictLandmarkCurations } from '../districts/registry.js';
 import {
   PLINTH_EMBED_Y,
   safeInset,
@@ -12,6 +12,7 @@ import {
 
 const MONAS_PARK_CLEANUP_IDS = new Set();
 const NOTABLE_LANDMARK_CURATION = getDistrictLandmarkCurations();
+const DISTRICT_BUILDING_EXCLUSIONS = getDistrictBuildingExclusions();
 
 export async function initOsmBuildings(ctx) {
   const {
@@ -107,6 +108,12 @@ const ISTANA_WING_IDS = new Set();
 const PETOJO_CURATION = {};
 for (const r of REC.b) { if (r.n === 'Menara BCA' || r.n === 'Kempinski Private Apartment') r.st = 2; if (r.n === 'Wisma Nusantara' || r.n === 'Sarinah') r.st = 3;
   if (MONAS_PARK_CLEANUP_IDS.has(r.id)) { r._skipOverlap = true; continue; }
+  if (DISTRICT_BUILDING_EXCLUSIONS.length && r.r && r.r[0] && r.r[0].length >= 6) {
+    const flat = r.r[0]; let sx = 0, sz = 0; const n = flat.length / 2;
+    for (let k = 0; k < flat.length; k += 2) { sx += flat[k] * Qd; sz += flat[k + 1] * Qd; }
+    const cx = sx / n, cz = sz / n;
+    if (DISTRICT_BUILDING_EXCLUSIONS.some(ex => (cx - ex.x) ** 2 + (cz - ex.z) ** 2 <= ex.r * ex.r)) { r._skipOverlap = true; continue; }
+  }
   if (NOTABLE_LANDMARK_CURATION[r.id]) { const p = NOTABLE_LANDMARK_CURATION[r.id]; r.n = p.n; r.h = p.h; if (p.mh) r.mh = p.mh; r.st = p.st; r.t = p.t; r.hs = 2; r.hNote = p.note; if (p.own) r.lm = { kind: 'own', note: p.note }; continue; }
   if (PETOJO_CURATION[r.id]) { const p = PETOJO_CURATION[r.id]; r.n = p.n; r.h = p.h; if (p.mh) r.mh = p.mh; r.st = p.st; r.t = p.t; r.hs = 2; r.hNote = p.note; if (p.own) r.lm = { kind: 'own', note: p.note }; continue; }
   if (r.id === 'w122152278') { r.n = 'Menara Mahkamah Agung RI'; r.h = 52; r.hs = 2; r.lm = { kind: 'own', maTower: true, note: 'Gedung Menara Mahkamah Agung RI (15 lantai): menara neoklasik modern berpilaster marmer putih, kaca perunggu & mahkota kornis klasik.' }; continue; }

@@ -7,25 +7,49 @@
  */
 
 export const DISTRICT_MANIFEST = Object.freeze([
-  // Phase 2+ examples (enable & provide dynamic loader when implemented):
-  // { id: 'tugu-pal-putih', stage: 0, enabled: false, loader: () => import('./tugu-pal-putih.js') },
+  Object.freeze({
+    id: 'tugu-pal-putih',
+    stage: 0,
+    enabled: true,
+    loader: () => import('../landmarks/tugu-pal-putih.js'),
+    buildingExclusions: Object.freeze([
+      Object.freeze({ x: 7.98, z: 0.85, r: 12 }),
+    ]),
+  }),
+  // Future Yogyakarta districts (enable & provide dynamic loader when implemented):
   // { id: 'malioboro', stage: 1, enabled: false, loader: () => import('./malioboro.js') },
   // { id: 'kraton-titik-nol', stage: 1, enabled: false, loader: () => import('./kraton-titik-nol.js') },
   // { id: 'kali-code', stage: 1, enabled: false, loader: () => import('./kali-code.js') },
   // { id: 'ugm-bulaksumur', stage: 1, enabled: false, loader: () => import('./ugm-bulaksumur.js') },
 ]);
 
-const _loadedDistricts = new Set();
+const _loadedDistricts = new Map();
 
 export async function loadDistrict(id, ctx) {
   const entry = DISTRICT_MANIFEST.find(d => d.id === id);
   if (!entry || !entry.enabled || typeof entry.loader !== 'function') return null;
-  if (_loadedDistricts.has(id)) return null;
+  if (_loadedDistricts.has(id)) return _loadedDistricts.get(id).handle ?? null;
   const mod = await entry.loader();
-  _loadedDistricts.add(id);
-  if (typeof mod?.init === 'function') return await mod.init(ctx);
-  if (typeof mod?.default === 'function') return await mod.default(ctx);
-  return mod;
+  let handle = mod;
+  if (typeof mod?.init === 'function') handle = await mod.init(ctx);
+  else if (typeof mod?.default === 'function') handle = await mod.default(ctx);
+  _loadedDistricts.set(id, { mod, handle });
+  return handle;
+}
+
+export function disposeDistrict(id) {
+  const rec = _loadedDistricts.get(id);
+  if (!rec) return false;
+  _loadedDistricts.delete(id);
+  if (typeof rec.handle?.dispose === 'function') rec.handle.dispose();
+  else if (typeof rec.mod?.dispose === 'function') rec.mod.dispose();
+  return true;
+}
+
+export function disposeAllDistricts() {
+  for (const id of Array.from(_loadedDistricts.keys())) {
+    disposeDistrict(id);
+  }
 }
 
 export async function loadStage0Districts(ctx) {
@@ -46,6 +70,17 @@ export async function loadStage1Districts(ctx) {
     }
   }
   return results;
+}
+
+export function getDistrictBuildingExclusions() {
+  const out = [];
+  for (const d of DISTRICT_MANIFEST) {
+    if (!d.enabled || !Array.isArray(d.buildingExclusions)) continue;
+    for (const ex of d.buildingExclusions) {
+      out.push({ id: d.id, x: ex.x, z: ex.z, r: ex.r });
+    }
+  }
+  return out;
 }
 
 export function getDistrictLandmarkCurations() {
