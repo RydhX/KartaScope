@@ -48,7 +48,7 @@ export const CITY_CONFIG = Object.freeze({
   bbox: BBOX,
   slab: SLAB,
   data: Object.freeze({
-    mode: 'synthetic',
+    mode: 'live',
     osmUrl: '/data/yogya.json.gz',
     demUrl: '/data/yogya-dem.json',
     compiledManifestUrl: '/compiled/manifest.json',
@@ -107,11 +107,11 @@ export function toLL(x, z) {
 }
 
 export function isSyntheticDataMode() {
-  if (CITY_CONFIG.data.mode !== 'synthetic') return false;
-  if (typeof location !== 'undefined' && /[?&](?:data=live|compiled=1)\b/.test(location.search)) {
-    return false;
+  if (typeof location !== 'undefined') {
+    if (/[?&](?:data=live|compiled=1)\b/.test(location.search)) return false;
+    if (/[?&]data=synthetic\b/.test(location.search)) return true;
   }
-  return true;
+  return CITY_CONFIG.data.mode === 'synthetic';
 }
 
 /**
