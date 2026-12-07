@@ -1,0 +1,38 @@
+name: JakSim CI
+
+on:
+  push:
+    branches: [main, 'perf/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Behavioral Tests, Engine Audit & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Compile deterministic world & parcel binary packs
+        run: npm run compile:world -- --if-stale && npm run compile:parcels -- --if-stale
+
+      - name: Run behavioral & mutation-proof test suite
+        run: npm test
+
+      - name: Run strict engine invariant audit
+        run: npm run audit:perf
+
+      - name: Verify production bundle build
+        run: npm run build

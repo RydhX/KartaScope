@@ -1,0 +1,2 @@
+Ground textures: ambientCG.com (CC0 1.0 Universal, public domain) — Grass004, Grass001, Ground037, Ground054.
+Packed as 512px vertical strips (layer 0..3): ground_albedo.webp = sRGB albedo; ground_data.webp = R height, G roughness, B ambient occlusion.

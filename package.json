@@ -1,0 +1,27 @@
+{
+  "name": "kartascope",
+  "version": "0.1.0",
+  "description": "KartaScope — Yogyakarta 3D Urban Digital Twin & Simulator",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 8098",
+    "compile:world": "node scripts/compile-world.mjs",
+    "compile:parcels": "node scripts/compile-parcels.mjs",
+    "prebuild": "node scripts/compile-world.mjs --if-stale && node scripts/compile-parcels.mjs --if-stale",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 8098",
+    "pretest": "node scripts/compile-world.mjs --if-stale && node scripts/compile-parcels.mjs --if-stale",
+    "test": "node --test tests/*.test.mjs",
+    "audit:perf": "node scripts/audit-invariants.mjs --strict",
+    "check": "npm test && npm run audit:perf && npm run build"
+  },
+  "dependencies": {
+    "motion": "12.43.0",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}
