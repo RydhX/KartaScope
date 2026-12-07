@@ -382,16 +382,23 @@ export function createUgmCampus(ctx) {
   );
 
   const fid = typeof ctx?.addFeat === 'function'
-    ? ctx.addFeat({
-        k: 'landmark',
-        id: UGM_LANDMARK_ID,
-        name: 'Universitas Gadjah Mada · Balairung & Bulaksumur',
-        h: UGM_BALAIRUNG_HEIGHT_M,
-        top: balairungY + UGM_BALAIRUNG_HEIGHT_M,
-        c: [balairung.x, balairung.z],
-        note: 'Balairung UGM, Lapangan Pancasila & Bundaran Bulaksumur.',
-      })
+    ? ctx.addFeat(
+        'b',
+        {
+          id: UGM_LANDMARK_ID,
+          n: 'Universitas Gadjah Mada · Balairung & Bulaksumur',
+          t: 'university',
+          typ: 'institusi',
+          h: UGM_BALAIRUNG_HEIGHT_M,
+          hs: 3,
+        },
+        [balairung.x, balairung.z],
+        balairungY + UGM_BALAIRUNG_HEIGHT_M,
+      )
     : -1;
+  if (fid >= 0 && ctx?.FT?.[fid]) {
+    ctx.FT[fid].note = 'Balairung UGM, Lapangan Pancasila & Bundaran Bulaksumur.';
+  }
 
   const group = new THREE.Group();
   group.name = `landmark:${UGM_LANDMARK_ID}`;

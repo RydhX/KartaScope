@@ -304,16 +304,22 @@ export function createTuguPalPutih(ctx) {
   const geos = buildMonumentGeometries(ctx?.sanitizeGeometry);
 
   const fid = typeof ctx?.addFeat === 'function'
-    ? ctx.addFeat({
-        k: 'landmark',
-        id: TUGU_LANDMARK_ID,
-        name: CITY_CONFIG.origin.name,
-        h: TUGU_TOTAL_HEIGHT_M,
-        top: groundY + TUGU_TOTAL_HEIGHT_M,
-        c: [cx, cz],
-        note: 'Tugu Pal Putih Yogyakarta (1889) — Sumbu Filosofis Utara.',
-      })
+    ? ctx.addFeat(
+        'm',
+        {
+          id: TUGU_LANDMARK_ID,
+          n: CITY_CONFIG.origin.name,
+          t: 'monument',
+          h: TUGU_TOTAL_HEIGHT_M,
+          hs: 3,
+        },
+        [cx, cz],
+        groundY + TUGU_TOTAL_HEIGHT_M,
+      )
     : -1;
+  if (fid >= 0 && ctx?.FT?.[fid]) {
+    ctx.FT[fid].note = 'Tugu Pal Putih Yogyakarta (1889) — Sumbu Filosofis Utara.';
+  }
 
   const group = new THREE.Group();
   group.name = `landmark:${TUGU_LANDMARK_ID}`;

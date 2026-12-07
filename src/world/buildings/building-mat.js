@@ -16,6 +16,7 @@ function buildingMat() {
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
       vUvW = aUvW; vInfo = aInfo; vFloor = aFloor; vTan = normalize(mat3(modelMatrix) * aTan); vWN = normalize(mat3(modelMatrix) * normal);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>
+      uniform sampler2D uLensLUT; uniform float uLensMix;
       varying vec2 vUvW; varying vec3 vTan; varying vec3 vWN; varying vec4 vInfo; varying float vFloor;
       void styleOf(float s, out vec3 col, out vec4 win){
         /* PALET ARCHVIZ LUMION TERPADU: menyelaraskan seluruh 9.199 gedung reguler dengan Grand Hyatt, Plaza Indonesia, Grand Indonesia, & Menara BCA! */
@@ -549,6 +550,26 @@ function buildingMat() {
       vec3 fcol = mix(bCol, glassC, winMask);
       if (uSrcMode > 0.0) { fcol = mix(fcol, srgb(srcCol(vMeta.y)), 0.72 * uSrcMode); winMask *= 1.0 - uSrcMode; interior *= 1.0 - uSrcMode; }
       fcol = mix(fcol, srgb(glass > 0.5 ? vec3(0.42,0.46,0.51) : vec3(0.74,0.70,0.64)), frameMask * winMask);
+      float _lensHit = 0.0;
+      if (uLensMix > 0.001) {
+        float fid = floor(vMeta.x + 0.5);
+        vec2 lutUv = vec2((mod(fid, 512.0) + 0.5) / 512.0, (floor(fid / 512.0) + 0.5) / 512.0);
+        vec4 lut = (fid >= 0.0 && fid < 262144.0) ? texture2D(uLensLUT, lutUv) : vec4(0.0);
+        if (lut.a > 0.01) {
+          float lensK = clamp(uLensMix * lut.a, 0.0, 1.0);
+          _lensHit = lensK;
+          float formShade = clamp(0.84 + 0.24 * dot(fcol, vec3(0.2126, 0.7152, 0.0722)), 0.80, 1.06) * mix(1.0, pbrAO, 0.42) * mix(1.0, 0.93, step(0.5, isRoof));
+          fcol = mix(fcol, lut.rgb * formShade, lensK * 0.92);
+          winMask *= 1.0 - 0.85 * lensK;
+          interior *= 1.0 - 0.90 * lensK;
+        } else {
+          float lumaU = dot(fcol, vec3(0.2126, 0.7152, 0.0722));
+          vec3 mutedSlate = mix(vec3(lumaU), srgb(vec3(0.47, 0.51, 0.57)), 0.52) * (0.84 + 0.22 * lumaU);
+          fcol = mix(fcol, mutedSlate, uLensMix * 0.86);
+          winMask *= 1.0 - 0.72 * uLensMix;
+          interior *= 1.0 - 0.85 * uLensMix;
+        }
+      }
       ${CEL_BUILDING_GLSL}
       float _wBld = wetAt(vWPos.xz);
       /* Atap, fasad, & kaca bangunan di bawah awan hujan langsung tampak lembap & menggelap alami sementara blok kering sebelahnya tetap cerah! */
@@ -687,9 +708,10 @@ function buildingMat() {
             float _upG = exp(-_ybN / 7.5) * 0.14 + exp(-max(_topD, 0.0) / 4.5) * 0.12;
             _decEm += diffuseColor.rgb * _decCol * _upG * _crGate * 0.30;
           }
-          totalEmissiveRadiance += min(_decEm, vec3(1.08));
+          totalEmissiveRadiance += min(_decEm, vec3(1.08)) * (1.0 - uLensMix * 0.88);
         }
       }
+      if (uNight > 0.01 && _lensHit > 0.01) totalEmissiveRadiance += diffuseColor.rgb * (_lensHit * uNight * 0.24);
       if (marbleS || (vInfo.y > 3.15 && vInfo.y < 3.35 && isRoof < 0.5)) totalEmissiveRadiance += uNight * (1.0 - winMask) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);
       totalEmissiveRadiance = min(totalEmissiveRadiance, vec3(1.18));`);
   });

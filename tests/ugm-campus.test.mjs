@@ -29,7 +29,7 @@ import {
 
 function makeMockCtx(baseGroundY = 5.2, opts = {}) {
   const scene = new THREE.Scene();
-  const feats = [];
+  const FT = [];
   const qd = 0.5;
   const toQ = (v) => Math.round(v / qd);
   const [bx, bz] = toXZ(BALAIRUNG_LON, BALAIRUNG_LAT);
@@ -44,6 +44,7 @@ function makeMockCtx(baseGroundY = 5.2, opts = {}) {
   return {
     scene,
     state: {},
+    FT,
     PICK: [],
     Qd: qd,
     REC: {
@@ -66,18 +67,19 @@ function makeMockCtx(baseGroundY = 5.2, opts = {}) {
     resources: createResourceRegistry(),
     // Gentle Merapi-to-South-Coast slope (~8 m per km) to verify per-anchor terrain grounding
     getGroundY: (x, z) => baseGroundY - z * 0.008 + x * 0.0005,
-    addFeat: (meta) => {
-      feats.push(meta);
-      return feats.length - 1;
+    addFeat: (kind, rec, c, top) => {
+      FT.push({ kind, rec, c, top });
+      return FT.length - 1;
     },
     setMeta: (geo, fid) => {
       const n = geo.attributes.position.count;
-      const arr = new Float32Array(n).fill(fid);
-      geo.setAttribute('aMeta', new THREE.BufferAttribute(arr, 1));
+      const arr = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) arr.set([fid, 0, -1, 0], i * 4);
+      geo.setAttribute('aMeta', new THREE.BufferAttribute(arr, 4));
       return geo;
     },
     shadowRegistry: { dirty: false, markDirty() { this.dirty = true; } },
-    _feats: feats,
+    _feats: FT,
   };
 }
 
@@ -161,6 +163,19 @@ test('UGM Campus grounds per-anchor on sloped terrain, stays lean, suppresses OS
   assert.ok(ctx.CUSTOM_STERILE_RECTS?.some(r => r.tag === `${UGM_LANDMARK_ID}:bundaran`));
   assert.equal(ctx.PICK.length, 5);
   assert.equal(ctx.shadowRegistry.dirty, true);
+
+  // Verify 4-arg addFeat registration for Pick Mode tooltip/focus compatibility
+  assert.equal(ctx.FT.length, 1, 'must register 1 feature entry in FT');
+  const feat = ctx.FT[0];
+  assert.equal(feat.kind, 'b');
+  assert.equal(feat.rec.id, UGM_LANDMARK_ID);
+  assert.equal(typeof feat.rec.n, 'string');
+  assert.ok(feat.rec.n.includes('Universitas Gadjah Mada'));
+  assert.equal(feat.rec.t, 'university');
+  assert.equal(feat.rec.h, UGM_BALAIRUNG_HEIGHT_M);
+  assert.deepEqual(feat.c, [handle.anchors.balairung.x, handle.anchors.balairung.z]);
+  assert.equal(feat.top, handle.anchors.balairung.groundY + UGM_BALAIRUNG_HEIGHT_M);
+  assert.equal(typeof feat.note, 'string');
 
   // Verify ResourceRegistry tracking before dispose
   const before = ctx.resources.getSummary();

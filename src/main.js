@@ -45,6 +45,7 @@ import { initFrameLoop } from './loop/frame-loop.js';
 import { createTileDecodePool, loadPrebakedAssets } from './core/compiled-loader.js';
 import { createResourceRegistry } from './core/resource-registry.js';
 import { createTileStreamManager } from './world/tile-stream-manager.js';
+import { AnalysisManager } from './analysis/AnalysisManager.js';
 
 // css-ok: main.css sudah terpasang (import di atas dievaluasi lebih dulu); fonts-ok: font loader siap atau timeout 1,2 dtk
 document.documentElement.classList.add('css-ok');
@@ -81,7 +82,7 @@ document.documentElement.classList.add('css-ok');
   const t = setTimeout(ok, 1200);
   const gate = () => {
     const f = document.fonts;
-    (f && f.load ? Promise.all([f.load('400 48px "Bricolage Grotesque"'), f.load('780 48px "Bricolage Grotesque"')]) : Promise.resolve())
+    (f && f.load ? Promise.all([f.load('400 48px "Plus Jakarta Sans"'), f.load('700 48px "Plus Jakarta Sans"')]) : Promise.resolve())
       .catch(() => {}).then(() => { clearTimeout(t); ok(); });
   };
   // aktifkan stylesheet Google Fonts (non-blocking, tanpa inline onload karena CSP), baru tunggu fontnya
@@ -142,6 +143,19 @@ async function boot() {
   await step('cloudsAviation', () => initCloudsAviationPrecip(ctx));
   await step('skyWeather', () => initSkyWeather(ctx));
   await step('postPipeline', () => initPostPipeline(ctx));
+  ctx.analysisManager = new AnalysisManager({
+    bidMap: ctx.BID,
+    lutTexture: ctx.lensLutTex,
+    lutData: ctx.lensLutData,
+    uLensMix: ctx.U.uLensMix,
+    ensureRealismMode: () => {
+      if (ctx.CEL && (ctx.CEL.on || ctx.CEL.loading || ctx.CEL.cur > 0.001)) {
+        return ctx.setCel?.(false, true);
+      }
+    },
+    onStateChange: st => ctx.onAnalysisStateChange?.(st),
+  });
+  window.__analysisManager = ctx.analysisManager;
   await step('cameraHud', () => initCameraPickingHud(ctx));
   await step('audio', () => initAudio(ctx));
   await step('shadowsWindAQ', () => initShadowsWindAQ(ctx));

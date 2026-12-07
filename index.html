@@ -5,12 +5,12 @@
 <meta charset="utf-8">
 <meta name="author" content="KartaScope">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#10120f">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#F8FAFC">
 <style id="boot">
-/* critical: tampil benar sebelum main.css siap, tanpa kedip putih / elemen mentah */
-html,body{margin:0;height:100%;background:#10120f;color-scheme:dark;overflow:hidden}
-#loader{position:fixed;inset:0;z-index:9;background:#10120f}
+/* critical: tampil benar sebelum main.css siap, tanpa kedip elemen mentah */
+html,body{margin:0;height:100%;background:#F8FAFC;color-scheme:light;overflow:hidden}
+#loader{position:fixed;inset:0;z-index:9;background:#F8FAFC}
 html:not(.css-ok) body>:not(#loader){visibility:hidden}
 html:not(.css-ok) #loader>*{visibility:hidden}
 #loader .lcap{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
@@ -23,105 +23,225 @@ html:not(.css-ok) #loader *{transition:none!important;animation:none!important}
 <link rel="shortcut icon" href="/favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link id="gfonts" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Bricolage+Grotesque:opsz,wght@12..96,200..800&display=swap" rel="stylesheet" media="print">
-<noscript><link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Bricolage+Grotesque:opsz,wght@12..96,200..800&display=swap" rel="stylesheet"></noscript>
+<link id="gfonts" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" media="print">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
 </head>
 <body>
 <canvas id="gl" tabindex="0" aria-label="KartaScope — kembaran digital 3D Yogyakarta. Seret untuk geser, scroll untuk zoom, Q dan E untuk memutar."></canvas>
 <div id="labels"></div>
 
-<header id="top" class="ui">
-  <div>
-    <div id="brand">
-      <svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="KartaScope" style="--g:#52a67f;--l:#8bc7aa;--w:#f6f7f2"><circle cx="32" cy="32" r="28" fill="none" stroke="var(--l)" stroke-width="1.8" opacity=".65"/><path d="M22 50h20l-2-5H24Zm4-5h12l-1.5-8h-9Zm3.5-8h5L33 17h-2Zm1.5-20 1-5 1 5Z" fill="var(--w)" stroke="var(--g)" stroke-width="1.2" stroke-linejoin="round"/><circle cx="32" cy="10" r="2" fill="var(--g)"/></svg>
-      <div><div class="t1">KartaScope</div><div class="t2" id="sub">Yogyakarta ⁕ 3D Urban Digital Twin</div><div id="here"><span>KAWASAN</span><b id="hereT">Tugu Pal Putih</b></div><div id="coords"><span>KURSOR</span><b id="ll">-7.78290°, 110.36700°</b></div></div>
-    </div>
-  </div>
-  <div id="nav">
-    <div id="scale"><span class="lbl">Skala</span><div class="bar" id="sbar"></div><span class="v" id="sval">100 m</span></div>
-    <button id="compass" aria-label="Kembalikan arah ke utara">
-      <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.2"/>
-        <g id="needle"><path d="M22 6 26 22H18z" fill="#c9f23b"/><path d="M22 38 26 22H18z" fill="rgba(255,255,255,.55)"/><text x="22" y="4.6" text-anchor="middle" font-size="6" font-family="JetBrains Mono,monospace" fill="#f6f7f2">U</text></g></svg>
-    </button>
-  </div>
+<header id="top" class="ui glass">
+  <div id="brand"><span class="t1">KartaScope</span></div>
+  <span class="dv" aria-hidden="true"></span>
+  <div id="here"><b id="hereT">Tugu Pal Putih</b></div>
+  <div id="coords" class="mono"><span id="ll">-7.78290°, 110.36700°</span><span id="elev">113 m</span></div>
+  <button class="ib" id="infoBtn" type="button" aria-haspopup="dialog" aria-label="Info dan pintasan" title="Info dan pintasan (?)">?</button>
 </header>
 
-<div id="dock" class="ui glass">
-  <div id="dockBg" aria-hidden="true"></div>
-  <svg id="dockRim" aria-hidden="true"><defs><linearGradient id="dockStrokeG" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="rgba(255,255,255,.24)"/><stop offset="55%" stop-color="rgba(255,255,255,.10)"/><stop offset="100%" stop-color="rgba(255,255,255,.06)"/></linearGradient></defs><path id="dockRimPath" fill="none" stroke="url(#dockStrokeG)" stroke-width="1"/></svg>
-  <button class="ib" id="dockTog" aria-expanded="true" aria-label="Lipat panel" title="Lipat / buka panel (M)"><svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5 7 9l3.5-3.5"/></svg></button>
-  <div class="card" id="timecard">
-    <div><div id="clock" class="mono">16:40</div><div id="phase"><span id="phaseIcon" hidden aria-hidden="true"></span><span id="phaseTxt">Sore</span></div></div>
-    <input id="time" type="range" min="0" max="24" step="0.01" value="7.6833" aria-label="Waktu">
-    <button class="ib" id="play" aria-pressed="false" aria-label="Putar siklus waktu" title="Putar / jeda waktu"><svg width="11" height="11" viewBox="0 0 14 14"><path d="M3.5 2v10l8.5-5z" fill="currentColor"/></svg></button>
-    <button class="ib" id="live" aria-pressed="false" aria-label="Sinkron waktu WIB real-time" title="Ikuti waktu Yogyakarta (WIB) real-time">LIVE</button>
-  </div>
-  <div id="dockMore"><div>
-  <div class="row">
-    <div class="seg" id="wx" role="group" aria-label="Cuaca"><span class="pill"></span>
-      <button aria-pressed="true" data-v="0" aria-label="Cuaca otomatis lokal" title="Otomatis: hujan lokal acak dari awan mendung"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.2" cy="5.8" r="2.1"/><path d="M6.2 2v1M2.5 5.8h1M3.6 3.2l.7.7M8.8 3.2l-.7.7"/><path d="M5.2 12.2h6.8a2.1 2.1 0 0 0 .2-4.2 3.1 3.1 0 0 0-5.8-.5 2.4 2.4 0 0 0-1.2 4.7Z"/></svg><span>Auto</span></button>
-      <button aria-pressed="false" data-v="1" aria-label="Cerah" title="Cerah menyeluruh"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg><span>Cerah</span></button>
-      <button aria-pressed="false" data-v="2" aria-label="Hujan lokal" title="Hujan deras lokal dari awan mendung"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 9.8h7.6a2.3 2.3 0 0 0 .3-4.6A3.5 3.5 0 0 0 5.3 4.4 2.7 2.7 0 0 0 4.2 9.8Z"/><path d="M5.6 11.8l-.7 1.8M8.4 11.8l-.7 1.8M11.2 11.8l-.7 1.8"/></svg><span>Hujan</span></button>
-      <button aria-pressed="false" data-v="3" aria-label="Badai petir" title="Badai hujan deras & petir"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.0 9.4h8.0a2.3 2.3 0 0 0 .2-4.6A3.4 3.4 0 0 0 5.4 4.0 2.7 2.7 0 0 0 4.0 9.4Z"/><path d="M8.6 9.6 6.8 12.4h2.1l-1.1 2.4"/></svg><span>Badai</span></button>
+<div id="dock" class="ui collapsed">
+  <div class="bar" role="toolbar" aria-label="Kontrol peta">
+    <div class="grp" id="presets" role="group" aria-label="Preset Kamera Yogyakarta"></div>
+    <span class="dv" aria-hidden="true"></span>
+    <div class="seg" id="lensSeg" role="group" aria-label="Lensa Analisis Spasial"><span class="pill"></span>
+      <button type="button" aria-pressed="true" data-v="0" data-lens="" aria-label="Tampilan normal" title="Tampilan normal"><span>Normal</span></button>
+      <button type="button" aria-pressed="false" data-v="1" data-lens="kali-code-flood" aria-label="Analisis Genangan Kali Code" title="SDSS: eksposur genangan koridor Kali Code (skenario Q50)"><span>Kali Code</span></button>
     </div>
-  </div>
-  <div class="row">
-    <div class="seg" id="daym" role="group" aria-label="Rutinitas Yogyakarta"><span class="pill"></span>
-      <button aria-pressed="true" data-v="0" aria-label="Hari Kerja" title="Hari Kerja: jam sibuk pagi/sore & koridor kota"><span>Kerja</span></button>
-      <button aria-pressed="false" data-v="1" aria-label="Jumat Siang" title="Jumat Siang: aktivitas ibadah & kawasan Masjid Gedhe"><span>Jumat</span></button>
-      <button aria-pressed="false" data-v="2" aria-label="Car Free Day" title="Minggu Pagi CFD: Malioboro & Bundaran UGM"><span>CFD</span></button>
-    </div>
-  </div>
-  <div class="row" id="presets" role="group" aria-label="Preset Kamera Yogyakarta"></div>
-  <div class="row">
-    <button class="pill-tog" id="pjb" aria-pressed="false" aria-label="Ganti kamera Ortho / Perspektif" title="Ganti kamera: Ortho ↔ Perspektif (P)">
-      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 2 13.5 5v6L8 14 2.5 11V5L8 2Z"/><path d="M2.5 5 8 8l5.5-3M8 8v6"/></svg>
-      <span id="pjLbl">Ortho</span>
-    </button>
-    <button class="pill-tog" id="celb" aria-pressed="false" aria-label="Ganti dunia Realism / Ilustrasi" title="Ganti dunia: Realism ↔ Ilustrasi (C)">
-      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8 9.4 6.1 13.8 7.5 9.4 8.9 8 13.2 6.6 8.9 2.2 7.5 6.6 6.1Z"/></svg>
-      <span id="celLbl">Realism</span>
-    </button>
-  </div>
-  <div class="row qual-row">
-    <div class="seg" id="qual" role="group" aria-label="Kualitas grafis"><span class="pill"></span>
-      <button aria-pressed="false" data-v="0" data-q="lite" aria-label="Kualitas Lite" title="Lite: DPR ≤ 1.0, tanpa SSAO/Bloom/Awan Volumetrik (optimal untuk GPU terintegrasi / Intel UHD)"><span>Lite</span></button>
-      <button aria-pressed="true" data-v="1" data-q="balanced" aria-label="Kualitas Balanced" title="Balanced: DPR ≤ 1.25, post-processing setengah resolusi"><span>Bal</span></button>
-      <button aria-pressed="false" data-v="2" data-q="ultra" aria-label="Kualitas Ultra" title="Ultra: DPR ≤ 1.5, bayangan & post-processing penuh"><span>Ultra</span></button>
-    </div>
-    <div id="fpsWrap" class="fps-pill mono" title="Live FPS & info GPU"><b id="fps">--</b><span>FPS</span></div>
-  </div>
-  <div class="row rail">
+    <span class="dv" aria-hidden="true"></span>
     <div class="grp">
-      <button class="ib" id="rl" aria-label="Putar kiri" title="Putar kiri (Q)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a5 5 0 1 1 1.5 4"/><path d="M3 3v4h4"/></svg></button>
-      <button class="ib" id="rr" aria-label="Putar kanan" title="Putar kanan (E)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 7a5 5 0 1 0-1.5 4"/><path d="M13 3v4H9"/></svg></button>
-      <button class="ib" id="zin" aria-label="Perbesar" title="Perbesar (+)"><svg width="11" height="11" viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.7"><path d="M7 2v10M2 7h10"/></svg></button>
-      <button class="ib" id="zout" aria-label="Perkecil" title="Perkecil (-)"><svg width="11" height="11" viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.7"><path d="M2 7h10"/></svg></button>
+      <button class="tg" id="pjb" aria-pressed="false" aria-label="Ganti kamera Ortho / Perspektif" title="Ganti kamera: Ortho / Perspektif (P)"><span id="pjLbl">Ortho</span></button>
+      <button class="tg" id="celb" aria-pressed="false" aria-label="Ganti dunia Realism / Ilustrasi" title="Ganti dunia: Realism / Cel (C)"><span id="celLbl">Realism</span></button>
     </div>
-    <span class="sep" aria-hidden="true"></span>
-    <div class="grp">
-      <button class="ib" id="srcbtn" aria-pressed="false" aria-label="Sumber tinggi" title="Sumber tinggi bangunan"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2 14 5.4 8 8.6 2 5.4 8 2.2Z"/><path d="m2 8.4 6 3.2 6-3.2M2 11.2l6 3.2 6-3.2"/></svg></button>
-      <button class="ib" id="lbls" aria-pressed="true" aria-label="Label" title="Tampilkan / sembunyikan label"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8.6V3.5a1 1 0 0 1 1-1h5.1l5.2 5.2a1 1 0 0 1 0 1.4l-4.7 4.7a1 1 0 0 1-1.4 0L2.5 8.6Z"/><circle cx="5.8" cy="5.8" r="1" fill="currentColor" stroke="none"/></svg></button>
-      <button class="ib" id="hovb" aria-pressed="false" aria-label="Mode pilih" title="Mode pilih: sorot & klik gedung (H)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 2.5 12.5 7 8.3 8.3 7 12.5z"/></svg></button>
-      <button class="ib" id="windb" aria-pressed="false" aria-label="Lapisan angin" title="Lapisan angin (W)"><svg width="13" height="13" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 7h9a2.5 2.5 0 1 0-2.5-2.5M2 11h12a2.5 2.5 0 1 1-2.5 2.5M2 15h5"/></svg></button>
-      <button class="ib" id="audiob" aria-pressed="true" aria-label="Suara kota" title="Suara kota (S)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6h2.8L8.8 3.2v9.6L5.3 10H2.5a.8.8 0 0 1-.8-.8V6.8a.8.8 0 0 1 .8-.8Z"/><path d="M11.3 5.5a3.5 3.5 0 0 1 0 5M13.2 3.8a5.8 5.8 0 0 1 0 8.4"/></svg></button>
-    </div>
+    <span class="dv" aria-hidden="true"></span>
+    <button class="tg" id="dockTog" aria-expanded="false" aria-controls="dockMore" aria-label="Buka panel" title="Buka / tutup kontrol (M)"><span>Kontrol</span><svg width="10" height="10" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 7 5l3.5 3.5"/></svg></button>
   </div>
-  <div id="legend"><span><i class="sw-h"></i>tag height OSM</span><span><i class="sw-l"></i>lantai OSM × 3,5 m</span><span><i class="sw-m"></i>sumber publik / model</span><span><i class="sw-e"></i>estimasi luas + tipe</span></div>
-  </div></div>
+
+  <div id="dockMore" role="group" aria-label="Waktu, cuaca, dan tampilan">
+    <div class="pg" id="timecard">
+      <div class="tc"><div id="clock" class="mono">16:40</div><div id="phase"><span id="phaseIcon" hidden aria-hidden="true"></span><span id="phaseTxt">Sore</span></div></div>
+      <input id="time" type="range" min="0" max="24" step="0.01" value="7.6833" aria-label="Waktu">
+      <button class="ib" id="play" aria-pressed="false" aria-label="Putar siklus waktu" title="Putar / jeda waktu"><svg width="11" height="11" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 2v10l8.5-5z" fill="currentColor"/></svg></button>
+      <button class="ib t" id="live" aria-pressed="false" aria-label="Sinkron waktu WIB real-time" title="Ikuti waktu Yogyakarta (WIB) real-time">WIB</button>
+    </div>
+    <div class="pg"><span class="pl">Cuaca</span>
+      <div class="seg" id="wx" role="group" aria-label="Cuaca"><span class="pill"></span>
+        <button aria-pressed="true" data-v="0" aria-label="Cuaca otomatis lokal" title="Otomatis: hujan lokal acak dari awan mendung"><span>Auto</span></button>
+        <button aria-pressed="false" data-v="1" aria-label="Cerah" title="Cerah menyeluruh"><span>Cerah</span></button>
+        <button aria-pressed="false" data-v="2" aria-label="Hujan lokal" title="Hujan deras lokal dari awan mendung"><span>Hujan</span></button>
+        <button aria-pressed="false" data-v="3" aria-label="Badai petir" title="Badai hujan deras dan petir"><span>Badai</span></button>
+      </div>
+    </div>
+    <div class="pg"><span class="pl">Jadwal</span>
+      <div class="seg" id="daym" role="group" aria-label="Rutinitas Yogyakarta"><span class="pill"></span>
+        <button aria-pressed="true" data-v="0" aria-label="Hari Kerja" title="Hari Kerja: jam sibuk pagi/sore dan koridor kota"><span>Kerja</span></button>
+        <button aria-pressed="false" data-v="1" aria-label="Jumat Siang" title="Jumat Siang: aktivitas ibadah dan kawasan Masjid Gedhe"><span>Jumat</span></button>
+        <button aria-pressed="false" data-v="2" aria-label="Car Free Day" title="Minggu Pagi CFD: Malioboro dan Bundaran UGM"><span>CFD</span></button>
+      </div>
+    </div>
+    <div class="pg"><span class="pl">Kualitas</span>
+      <div class="seg" id="qual" role="group" aria-label="Kualitas grafis"><span class="pill"></span>
+        <button aria-pressed="false" data-v="0" data-q="lite" aria-label="Kualitas Lite" title="Lite: DPR ≤ 1.0, tanpa SSAO/Bloom/Awan Volumetrik (optimal untuk GPU terintegrasi)"><span>Lite</span></button>
+        <button aria-pressed="true" data-v="1" data-q="balanced" aria-label="Kualitas Balanced" title="Balanced: DPR ≤ 1.25, post-processing setengah resolusi"><span>Balanced</span></button>
+        <button aria-pressed="false" data-v="2" data-q="ultra" aria-label="Kualitas Ultra" title="Ultra: DPR ≤ 1.5, bayangan dan post-processing penuh"><span>Ultra</span></button>
+      </div>
+      <div id="fpsWrap" class="fps mono" title="Live FPS dan info GPU"><b id="fps">--</b><span>FPS</span></div>
+    </div>
+    <div id="qualNote" role="status" hidden></div>
+    <div class="pg rail">
+      <div class="grp">
+        <button class="ib" id="rl" aria-label="Putar kiri" title="Putar kiri (Q)"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a5 5 0 1 1 1.5 4"/><path d="M3 3v4h4"/></svg></button>
+        <button class="ib" id="rr" aria-label="Putar kanan" title="Putar kanan (E)"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 7a5 5 0 1 0-1.5 4"/><path d="M13 3v4H9"/></svg></button>
+        <button class="ib" id="zin" aria-label="Perbesar" title="Perbesar (+)"><svg width="12" height="12" viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.7"><path d="M7 2v10M2 7h10"/></svg></button>
+        <button class="ib" id="zout" aria-label="Perkecil" title="Perkecil (-)"><svg width="12" height="12" viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.7"><path d="M2 7h10"/></svg></button>
+      </div>
+      <span class="dv" aria-hidden="true"></span>
+      <div class="grp">
+        <button class="ib" id="srcbtn" aria-pressed="false" aria-label="Sumber tinggi" title="Sumber tinggi bangunan"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2 14 5.4 8 8.6 2 5.4 8 2.2Z"/><path d="m2 8.4 6 3.2 6-3.2M2 11.2l6 3.2 6-3.2"/></svg></button>
+        <button class="ib" id="lbls" aria-pressed="true" aria-label="Label" title="Tampilkan / sembunyikan label"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8.6V3.5a1 1 0 0 1 1-1h5.1l5.2 5.2a1 1 0 0 1 0 1.4l-4.7 4.7a1 1 0 0 1-1.4 0L2.5 8.6Z"/><circle cx="5.8" cy="5.8" r="1" fill="currentColor" stroke="none"/></svg></button>
+        <button class="ib" id="hovb" aria-pressed="false" aria-label="Mode pilih" title="Mode pilih: sorot dan klik gedung (H)"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 2.5 12.5 7 8.3 8.3 7 12.5z"/></svg></button>
+        <button class="ib" id="windb" aria-pressed="false" aria-label="Lapisan angin" title="Lapisan angin (Shift+W)"><svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 7h9a2.5 2.5 0 1 0-2.5-2.5M2 11h12a2.5 2.5 0 1 1-2.5 2.5M2 15h5"/></svg></button>
+        <button class="ib" id="audiob" aria-pressed="true" aria-label="Suara kota" title="Suara kota (S)"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6h2.8L8.8 3.2v9.6L5.3 10H2.5a.8.8 0 0 1-.8-.8V6.8a.8.8 0 0 1 .8-.8Z"/><path d="M11.3 5.5a3.5 3.5 0 0 1 0 5M13.2 3.8a5.8 5.8 0 0 1 0 8.4"/></svg></button>
+      </div>
+    </div>
+    <div id="legend"><span><i class="sw-h"></i>tag height OSM</span><span><i class="sw-l"></i>lantai OSM × 3,5 m</span><span><i class="sw-m"></i>sumber publik / model</span><span><i class="sw-e"></i>estimasi luas + tipe</span></div>
+  </div>
 </div>
 
-<div id="mini" class="ui glass"><canvas id="mm" width="240" height="240" aria-label="Kotak navigasi, klik untuk pindah"></canvas><div class="lbl"><span>Navigasi</span><span>U ↑</span></div></div>
+<aside id="lensPanel" class="glass lens-panel" aria-label="Panel Analisis Spasial SDSS" hidden>
+  <div class="lp-top">
+    <div class="lp-title" id="lensTitle">Genangan Kali Code (Q50)</div>
+    <button type="button" class="lp-close" id="lensClose" aria-label="Tutup lensa analisis" title="Kembali ke tampilan Normal">×</button>
+  </div>
+  <div class="lp-kpis">
+    <div class="lp-kpi"><span class="lp-kpi-lbl">Terdampak</span><b class="lp-kpi-val mono" id="lensAffected">0</b></div>
+    <div class="lp-kpi"><span class="lp-kpi-lbl">Kritis</span><b class="lp-kpi-val mono" id="lensCritical">0</b></div>
+  </div>
+  <div class="lp-ctrl">
+    <div class="lp-ctrl-hd"><span class="lp-ctrl-lbl">Ambang genangan</span><b class="lp-ctrl-val mono" id="lensThreshVal">≥ 0.3 m</b></div>
+    <input id="lensThresh" type="range" min="0" max="2.5" step="0.1" value="0.3" aria-label="Ambang batas kedalaman genangan dalam meter">
+    <div class="lp-ticks mono"><span>0.0 m</span><span>2.5 m</span></div>
+  </div>
+  <div class="lp-leg">
+    <div class="lp-ramp" id="lensRamp" aria-hidden="true"></div>
+    <div class="lp-swatches" id="lensLegend"></div>
+  </div>
+  <button type="button" class="lp-focus" id="lensFocusBtn">Fokus Kali Code</button>
+</aside>
+
+<div id="mini" class="ui glass">
+  <canvas id="mm" width="240" height="240" aria-label="Kotak navigasi, klik untuk pindah"></canvas>
+  <div class="lbl">
+    <div id="scale"><span class="v mono" id="sval">100 m</span><div class="bar" id="sbar"></div></div>
+    <button id="compass" type="button" aria-label="Kembalikan arah ke utara" title="Arah utara">
+      <svg width="30" height="30" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" fill="none" stroke="rgba(15,23,42,.22)" stroke-width="1.2"/>
+        <g id="needle"><path d="M22 6 26 22H18z" fill="#0F172A"/><path d="M22 38 26 22H18z" fill="rgba(15,23,42,.28)"/><text x="22" y="4.6" text-anchor="middle" font-size="6.5" font-family="JetBrains Mono,monospace" fill="#0F172A">U</text></g></svg>
+    </button>
+  </div>
+</div>
 
 <div id="tipwrap"><div id="tip"></div></div>
-<div id="loader"><canvas id="lmap" aria-hidden="true"></canvas><div class="lcap"><div class="llogo"><div class="lartw"><svg class="lart" viewBox="0 0 400 170" aria-hidden="true">
-<path class="gnd" d="M8 150H392"/>
-<path class="sky" d="M22 150V132L44 114L66 132V150M34 122H54M74 150V134L98 118L122 134V150M130 150V136L146 126L162 136V150"/>
-<path class="sky" d="M238 150V136L254 126L270 136V150M278 150V134L302 118L326 134V150M334 150V132L356 114L378 132V150M346 122H366"/>
-<path class="tree" d="M26 150v-5a6 6 0 1 1 6-9a5 5 0 1 1 8 4a5 5 0 0 1-3 10M116 150v-5a7 7 0 1 1 8-9a6 6 0 1 1 8 8a4 4 0 0 1-5 6"/>
-<path class="tree" d="M266 150v-5a7 7 0 1 1 8-9a6 6 0 1 1 8 8a4 4 0 0 1-5 6M358 150v-5a6 6 0 1 1 6-9a5 5 0 1 1 8 4a5 5 0 0 1-3 10"/>
-<path class="mon" d="M164 150L170 142H230L236 150M176 142V132H224V142M183 132V112H217V132M180 112H220M189 112L193 66H207L211 112M191 92H209M192 78H208M188 66H212L208 56H192ZM195 56L197 44H203L205 56M196 44L200 22L204 44"/>
-</svg></div><div class="lt" role="img" aria-label="KartaScope"><span class="lt-a">Karta</span><span class="lt-b">Scope</span></div></div><div class="ls">Yogyakarta<span class="sep">⁕</span>Digital Twin</div><div class="lpw"><span id="lpct">0%</span></div><div class="bar"><div id="lbar"></div></div><div class="lmeta"><span id="lquip" aria-hidden="true">Membuka peta Yogyakarta…</span></div><div id="ltxt" class="sr" role="status" aria-live="polite">Memuat data kota…</div></div></div>
+
+<div id="infoModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="infoTitle" hidden>
+  <div class="modal-card">
+    <button type="button" class="modal-x" id="infoClose" aria-label="Tutup">×</button>
+    <section>
+      <h2 id="infoTitle">Tentang KartaScope</h2>
+      <p>Kembaran digital 3D Kota Yogyakarta dengan analisis spasial untuk pendukung keputusan (SDSS). Sumbu koordinat berpusat di Tugu Pal Putih.</p>
+      <ul class="src">
+        <li>Elevasi: Copernicus GLO-30 DEM</li>
+        <li>Bangunan, jalan, dan sungai: OpenStreetMap Yogyakarta</li>
+        <li>Analisis genangan: GPU LUT (512 × 512 slot per fitur)</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Navigasi &amp; Pintasan</h2>
+      <dl class="keys">
+        <dt>Geser peta</dt><dd><kbd>Seret</kbd></dd>
+        <dt>Zoom</dt><dd><kbd>Scroll</kbd> <kbd>+</kbd> <kbd>−</kbd></dd>
+        <dt>Putar 90°</dt><dd><kbd>Q</kbd> <kbd>E</kbd></dd>
+        <dt>Geser kamera</dt><dd><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dd>
+        <dt>Ortho / Perspektif</dt><dd><kbd>P</kbd></dd>
+        <dt>Realism / Cel</dt><dd><kbd>C</kbd></dd>
+        <dt>Mode pilih gedung</dt><dd><kbd>H</kbd></dd>
+        <dt>Panel kontrol</dt><dd><kbd>M</kbd></dd>
+        <dt>Wireframe / Clay</dt><dd><kbd>W</kbd> <kbd>G</kbd></dd>
+        <dt>Lapisan angin</dt><dd><kbd>Shift</kbd> <kbd>W</kbd></dd>
+        <dt>Suara kota</dt><dd><kbd>S</kbd></dd>
+        <dt>Lepas pilihan / tutup</dt><dd><kbd>Esc</kbd></dd>
+        <dt>Info &amp; pintasan</dt><dd><kbd>?</kbd></dd>
+      </dl>
+    </section>
+  </div>
+</div>
+
+<div id="loader">
+  <canvas id="lmap" aria-hidden="true"></canvas>
+  <svg class="lmap-bg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <g class="lm-sec">
+      <path d="M0 428 765 0M0 747 1334 0M137 900 1440 170M587 900 1440 422M856 900 1440 573"/>
+      <path d="M0 529 663 900M0 165 1313 900M127 0 1440 735M566 0 1440 489M837 0 1440 338"/>
+    </g>
+    <path class="lm-riv" d="M1340 0Q1190 110 1110 215T960 410T765 620T520 900"/>
+    <g class="lm-pri">
+      <path d="M0 853 1440 47M0 47 1440 853M0 641 1144 0M356 900 1440 293M0 282 1103 900M337 0 1440 618"/>
+    </g>
+    <g class="lm-flow">
+      <path class="lm-p" pathLength="100" style="--d:5.4s;--dl:-1.2s" d="M0 853 1440 47"/>
+      <path class="lm-p" pathLength="100" style="--d:6.8s;--dl:-4.1s" d="M1440 47 0 853"/>
+      <path class="lm-p" pathLength="100" style="--d:6.0s;--dl:-2.6s" d="M0 47 1440 853"/>
+      <path class="lm-p" pathLength="100" style="--d:7.4s;--dl:-0.8s" d="M1440 853 0 47"/>
+      <path class="lm-p" pathLength="100" style="--d:7.8s;--dl:-5.3s" d="M0 641 1144 0"/>
+      <path class="lm-p" pathLength="100" style="--d:8.2s;--dl:-3.1s" d="M1440 293 356 900"/>
+      <path class="lm-s" pathLength="100" style="--d:4.8s;--dl:-1.9s" d="M0 282 1103 900"/>
+      <path class="lm-s" pathLength="100" style="--d:6.6s;--dl:-4.4s" d="M1440 618 337 0"/>
+      <path class="lm-s" pathLength="100" style="--d:8.6s;--dl:-2.2s" d="M0 747 1334 0"/>
+      <path class="lm-s" pathLength="100" style="--d:7.2s;--dl:-5.8s" d="M1440 735 127 0"/>
+    </g>
+    <g class="lnode" transform="translate(720 450)">
+      <circle class="ln-r" r="176"/><circle class="ln-b" r="168"/>
+      <path class="ln-t" d="M0-184v14M0 170v14M-184 0h14M170 0h14"/>
+    </g>
+  </svg>
+  <div class="lcap">
+    <svg class="lemblem" viewBox="0 0 260 88" width="260" height="88" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Siluet arsitektur Tugu Pal Putih, Joglo Yogyakarta, dan Candi Prambanan">
+      <defs>
+        <linearGradient id="lemb-base" gradientUnits="userSpaceOnUse" x1="6" y1="78" x2="254" y2="78">
+          <stop offset="0%" stop-color="#0F172A" stop-opacity="0"/>
+          <stop offset="16%" stop-color="#0F172A" stop-opacity=".22"/>
+          <stop offset="50%" stop-color="#0F172A" stop-opacity=".62"/>
+          <stop offset="84%" stop-color="#0F172A" stop-opacity=".22"/>
+          <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="lemb-wash" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#0284C7" stop-opacity=".075"/>
+          <stop offset="100%" stop-color="#0284C7" stop-opacity=".015"/>
+        </linearGradient>
+      </defs>
+      <path class="le-far ldraw" pathLength="100" style="--dl:.38s;--d:.76s" d="M24 78V73.5H21.5L35 65.5H51L60 70.5"/>
+      <path class="le-far ldraw" pathLength="100" style="--dl:.34s;--d:.82s" d="M146 78V73.5H149V65.5H151.5V58.5H153.8V52.5H155.8Q156.9 47.8 158 43Q159.1 47.8 160.2 52.5H162.2V58.5H164.5V65.5H167V73.5"/>
+      <path class="le-far ldraw" pathLength="100" style="--dl:.38s;--d:.82s" d="M197 73.5H199V66H201.2V59.5H203.2V53.5H205Q206 49.2 207 45Q208 49.2 209 53.5H210.8V59.5H212.8V66H215V73.5H218V78"/>
+      <path class="le-far ldraw" pathLength="100" style="--dl:.44s;--d:.70s" d="M218 74H221.5V69.5H224Q225.3 66 226.5 63Q227.7 66 229 69.5H231.5V74H235.5V78"/>
+      <path class="le-ko" d="M45 70.5Q57.5 68.5 67 61.5L74.5 46.5H85.5L93 61.5Q102.5 68.5 114 70.5H107.5V78H52.5V70.5Z"/>
+      <path class="le-wash" d="M45 70.5Q57.5 68.5 67 61.5L74.5 46.5H85.5L93 61.5Q102.5 68.5 114 70.5H107.5V78H52.5V70.5Z"/>
+      <path class="le-mid ldraw" pathLength="100" style="--dl:.24s;--d:.88s" d="M45 70.5Q57.5 68.5 67 61.5L74.5 46.5H85.5L93 61.5Q102.5 68.5 114 70.5M47.5 70.5H111.5M78 46.5L80 43.6L82 46.5"/>
+      <path class="le-det ldraw" pathLength="100" style="--dl:.42s;--d:.66s" d="M52.5 78V75.5H107.5V78M60 70.5V75.5M71.5 70.5V75.5M88.5 70.5V75.5M100 70.5V75.5"/>
+      <path class="le-ko" d="M165 78V72H169V61H172V51H175V42H177.5V35Q179.8 30.8 182 26Q184.2 30.8 186.5 35V42H189V51H192V61H195V72H199V78Z"/>
+      <path class="le-wash" d="M165 78V72H169V61H172V51H175V42H177.5V35Q179.8 30.8 182 26Q184.2 30.8 186.5 35V42H189V51H192V61H195V72H199V78Z"/>
+      <path class="le-mid ldraw" pathLength="100" style="--dl:.26s;--d:.88s" d="M165 78V72H169V61H172V51H175V42H177.5V35Q179.8 30.8 182 26Q184.2 30.8 186.5 35V42H189V51H192V61H195V72H199V78"/>
+      <path class="le-det ldraw" pathLength="100" style="--dl:.44s;--d:.64s" d="M168.5 61H195.5M171.5 51H192.5M174.5 42H189.5M179.5 78V68.5Q182 65.5 184.5 68.5V78"/>
+      <path class="le-ko" d="M111 78V74.5H117V70.5H119.5V64H123.8L126.4 28V23.4H133.6V28L136.2 64H140.5V70.5H143V74.5H149V78Z"/>
+      <path class="le-wash" d="M111 78V74.5H117V70.5H119.5V64H123.8L126.4 28V23.4H133.6V28L136.2 64H140.5V70.5H143V74.5H149V78Z"/>
+      <path class="le-hero ldraw" pathLength="100" style="--dl:.12s;--d:.94s" d="M111 78V74.5H149V78M117 74.5V70.5H143V74.5M119.5 70.5V64H140.5V70.5M123.8 64L126.4 28H133.6L136.2 64"/>
+      <path class="le-hero ldraw" pathLength="100" style="--dl:.20s;--d:.88s" d="M124.2 28H135.8M126.4 28V23.4H133.6V28M127.6 21A2.4 2.4 0 1 0 132.4 21A2.4 2.4 0 1 0 127.6 21M130 18.6V9"/>
+      <path class="le-hdet ldraw" pathLength="100" style="--dl:.34s;--d:.70s" d="M130 61V31.5M127.2 70.5V66.5H132.8V70.5"/>
+      <circle class="le-pin" cx="130" cy="7.6" r="1.4"/>
+      <path class="le-base ldraw" pathLength="100" style="--dl:0s;--d:.78s" d="M6 78H254"/>
+      <path class="le-datum ldraw" pathLength="100" style="--dl:.32s;--d:.62s" d="M104 81.5H156M130 78V85"/>
+    </svg>
+    <div class="lt" role="img" aria-label="KartaScope"><span class="lt-a">Karta</span><span class="lt-b">Scope</span></div>
+    <div class="ls">Yogyakarta <span aria-hidden="true">·</span> 3D Urban Digital Twin</div>
+    <div class="lprog"><div class="bar"><div id="lbar"></div></div><div class="lrow"><span id="ltxt" role="status" aria-live="polite">Memuat data kota…</span><span id="lpct" class="mono">0%</span></div></div>
+  </div>
+</div>
 <div id="err"></div>
 
 <script type="module" src="/src/main.js"></script>

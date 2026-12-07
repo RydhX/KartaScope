@@ -130,32 +130,35 @@ export class ParcelStore {
   }
 }
 
-export async function loadParcelAssets(baseUrl = './') {
+export async function loadParcelAssets(baseUrl = './', { loadSiteTrim = false } = {}) {
   if (isSyntheticDataMode()) return null;
   const base = baseUrl.replace(/\/?$/, '/');
   try {
     const metaRes = await fetch(`${base}compiled/parcels-meta.json`);
     if (!metaRes.ok) return null;
     const meta = await metaRes.json();
-    if (!meta || meta.version !== PARCEL_VERSION || !meta.parcels || !meta.siteTrim) return null;
+    if (!meta || meta.version !== PARCEL_VERSION || !meta.parcels) return null;
 
+    // Defer site-trim.bin.gz (1.55 MB) while PlaceStreamer / buildModules() is uninvoked;
+    // parcels.bin.gz remains active for PARCEL_STORE tree & street-furniture clearance.
+    // Pass { loadSiteTrim: true } when re-enabling PlaceStreamer.
+    const wantTrim = Boolean(loadSiteTrim && meta.siteTrim);
     const [pBuf, tBuf] = await Promise.all([
       fetchGunzip(`${base}compiled/parcels.bin.gz`),
-      fetchGunzip(`${base}compiled/site-trim.bin.gz`),
+      wantTrim ? fetchGunzip(`${base}compiled/site-trim.bin.gz`) : Promise.resolve(null),
     ]);
 
     const store = new ParcelStore(pBuf, meta.parcels.count, meta.parcels.stride || PARCEL_STRIDE);
-    const W = meta.siteTrim.w || meta.siteTrim.size || 512;
-    const H = meta.siteTrim.h || meta.siteTrim.size || 512;
-    const planeLen = W * H * 4;
-    const trimBytes = new Uint8Array(tBuf);
-    if (trimBytes.byteLength !== planeLen * 2) {
-      throw new Error(`Invalid site-trim size: ${trimBytes.byteLength}`);
-    }
-    return {
-      meta,
-      store,
-      siteTrim: {
+    let siteTrim = null;
+    if (wantTrim && tBuf) {
+      const W = meta.siteTrim.w || meta.siteTrim.size || 512;
+      const H = meta.siteTrim.h || meta.siteTrim.size || 512;
+      const planeLen = W * H * 4;
+      const trimBytes = new Uint8Array(tBuf);
+      if (trimBytes.byteLength !== planeLen * 2) {
+        throw new Error(`Invalid site-trim size: ${trimBytes.byteLength}`);
+      }
+      siteTrim = {
         w: W,
         h: H,
         cols: meta.siteTrim.cols || 2,
@@ -163,7 +166,12 @@ export async function loadParcelAssets(baseUrl = './') {
         size: W,
         albedo: trimBytes.subarray(0, planeLen),
         pbr: trimBytes.subarray(planeLen, planeLen * 2),
-      },
+      };
+    }
+    return {
+      meta,
+      store,
+      siteTrim,
     };
   } catch (err) {
     console.warn('[KartaScope parcel-loader] Fallback to runtime parcel inference:', err?.message || err);

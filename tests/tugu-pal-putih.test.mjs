@@ -21,7 +21,7 @@ import {
 
 function makeMockCtx(groundY = 1.25, opts = {}) {
   const scene = new THREE.Scene();
-  const feats = [];
+  const FT = [];
   const ox = opts.centerX ?? TUGU_OFFSET_X;
   const oz = opts.centerZ ?? TUGU_OFFSET_Z;
   const qd = 0.5;
@@ -29,6 +29,7 @@ function makeMockCtx(groundY = 1.25, opts = {}) {
   return {
     scene,
     state: {},
+    FT,
     PICK: [],
     Qd: qd,
     REC: {
@@ -54,18 +55,19 @@ function makeMockCtx(groundY = 1.25, opts = {}) {
     },
     resources: createResourceRegistry(),
     getGroundY: (x, z) => groundY + (x * 0.001 + z * 0.001),
-    addFeat: (meta) => {
-      feats.push(meta);
-      return feats.length - 1;
+    addFeat: (kind, rec, c, top) => {
+      FT.push({ kind, rec, c, top });
+      return FT.length - 1;
     },
     setMeta: (geo, fid) => {
       const n = geo.attributes.position.count;
-      const arr = new Float32Array(n).fill(fid);
-      geo.setAttribute('aMeta', new THREE.BufferAttribute(arr, 1));
+      const arr = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) arr.set([fid, 0, -1, 0], i * 4);
+      geo.setAttribute('aMeta', new THREE.BufferAttribute(arr, 4));
       return geo;
     },
     shadowRegistry: { dirty: false, markDirty() { this.dirty = true; } },
-    _feats: feats,
+    _feats: FT,
   };
 }
 
@@ -131,6 +133,19 @@ test('Tugu Pal Putih grounds to terrain, stays lean, suppresses overlapping OSM 
   assert.ok(ctx.CUSTOM_STERILE_RECTS?.some(r => r.tag === TUGU_LANDMARK_ID), 'must register parcel exclusion');
   assert.equal(ctx.PICK.length, 4);
   assert.equal(ctx.shadowRegistry.dirty, true);
+
+  // Verify 4-arg addFeat registration for Pick Mode tooltip/focus compatibility
+  assert.equal(ctx.FT.length, 1, 'must register 1 feature entry in FT');
+  const feat = ctx.FT[0];
+  assert.equal(feat.kind, 'm');
+  assert.equal(feat.rec.id, TUGU_LANDMARK_ID);
+  assert.equal(typeof feat.rec.n, 'string');
+  assert.ok(feat.rec.n.length > 0);
+  assert.equal(feat.rec.t, 'monument');
+  assert.equal(feat.rec.h, TUGU_TOTAL_HEIGHT_M);
+  assert.deepEqual(feat.c, [TUGU_OFFSET_X, TUGU_OFFSET_Z]);
+  assert.equal(feat.top, expectedGroundY + TUGU_TOTAL_HEIGHT_M);
+  assert.equal(typeof feat.note, 'string');
 
   // Verify ResourceRegistry tracking before dispose
   const before = ctx.resources.getSummary();

@@ -9,6 +9,7 @@ const DATA_PATH = 'public/data/yogya.json.gz';
 const OUT_DIR = 'public/compiled';
 const MANIFEST_PATH = path.join(OUT_DIR, 'manifest.json');
 const VERSION = 2;
+const WITH_BLDG_TILES = process.argv.includes('--with-bldg-tiles');
 
 if (!fs.existsSync(DATA_PATH)) {
   if (process.argv.includes('--if-stale')) {
@@ -44,7 +45,7 @@ if (process.argv.includes('--if-stale') && fs.existsSync(MANIFEST_PATH)) {
       fs.existsSync(path.join(OUT_DIR, 'wind-8dir.bin.gz')) &&
       fs.existsSync(path.join(OUT_DIR, 'core-bakes.bin.gz')) &&
       fs.existsSync(path.join(OUT_DIR, 'surf-height.bin.gz')) &&
-      fs.existsSync(path.join(OUT_DIR, 'lod2-skyline.jkst.gz'))
+      (!WITH_BLDG_TILES || fs.existsSync(path.join(OUT_DIR, 'lod2-skyline.jkst.gz')))
     ) {
       console.log('[compile-world] Up-to-date, skipping.');
       process.exit(0);
@@ -308,8 +309,7 @@ bakePbrTextures();
 const RAW = JSON.parse(zlib.gunzipSync(osmGz).toString());
 const windMeta = bakeWind8Dir(RAW);
 const cityBakesMeta = compileCityBakes(RAW, OUT_DIR);
-const bldgTilesMeta = compileOsmBuildingTiles(RAW, OUT_DIR);
-fs.writeFileSync(MANIFEST_PATH, JSON.stringify({
+const manifestObj = {
   version: VERSION,
   sha256,
   ts: windMeta.ts,
@@ -317,6 +317,9 @@ fs.writeFileSync(MANIFEST_PATH, JSON.stringify({
   wind: { gw: windMeta.gw, gh: windMeta.gh, nd: windMeta.nd, scale: 1.75 },
   pbr: { wall: 512, tile: 256, water: 256 },
   cityBakes: cityBakesMeta,
-  bldgTiles: bldgTilesMeta,
-}, null, 2));
+};
+if (WITH_BLDG_TILES) {
+  manifestObj.bldgTiles = compileOsmBuildingTiles(RAW, OUT_DIR);
+}
+fs.writeFileSync(MANIFEST_PATH, JSON.stringify(manifestObj, null, 2));
 console.log(`[compile-world] Done in ${Math.round(performance.now() - tStart)} ms.`);

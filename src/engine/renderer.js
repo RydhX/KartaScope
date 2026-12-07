@@ -54,6 +54,19 @@ _terrainDemPlaceholder.magFilter = THREE.LinearFilter;
 _terrainDemPlaceholder.wrapS = _terrainDemPlaceholder.wrapT = THREE.ClampToEdgeWrapping;
 _terrainDemPlaceholder.needsUpdate = true;
 
+const LENS_LUT_W = 512;
+const LENS_LUT_H = 512;
+const lensLutData = new Uint8Array(LENS_LUT_W * LENS_LUT_H * 4);
+const lensLutTex = new THREE.DataTexture(lensLutData, LENS_LUT_W, LENS_LUT_H, THREE.RGBAFormat, THREE.UnsignedByteType);
+lensLutTex.minFilter = THREE.NearestFilter;
+lensLutTex.magFilter = THREE.NearestFilter;
+lensLutTex.generateMipmaps = false;
+lensLutTex.flipY = false;
+lensLutTex.wrapS = lensLutTex.wrapT = THREE.ClampToEdgeWrapping;
+lensLutTex.colorSpace = THREE.SRGBColorSpace;
+lensLutTex.needsUpdate = true;
+ctx.resources?.markShared?.(lensLutTex);
+
 const U = {
   uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uRevZ: { value: REV_Z ? 1 : 0 }, uQualityTier: { value: CFG.qualityTier ?? 1 },
   uWind: { value: new THREE.Vector3(...CFG.wind) }, uPush: { value: new THREE.Vector4(0, 0, 0, 30) }, uTrail: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uTrailB: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },
@@ -61,7 +74,7 @@ const U = {
   uAOTex: { value: null }, uLampTex: { value: null }, uGreenTex: { value: null },
   uMapXf: { value: new THREE.Vector4(SX0, SZ0, SW, SD) },
   uHoverCol: { value: new THREE.Color().setRGB(0.79, 0.95, 0.23, THREE.SRGBColorSpace) },
-  uHoverId: { value: -1 }, uHoverAmt: { value: 0 }, uHoverId2: { value: -1 }, uHoverAmt2: { value: 0 }, uLUTex: { value: null }, uSurfTex: { value: null }, uEnvSdfTex: { value: _envSdfPlaceholder }, uTerrainDemTex: { value: _terrainDemPlaceholder }, uIsqC: { value: new THREE.Vector2(390, -1492) }, uGreenBlur: { value: null }, uVolOn: { value: 0 }, uShadowTex: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex2: { value: null }, uShadowMat2: { value: new THREE.Matrix4() }, uShadowBlend: { value: 0 }, uShadowTexel: { value: 1 / Math.max(1024, CFG.shadow) }, uShadowNrmBias: { value: 0.38 }, uShadowBias: { value: -0.0004 }, uShadowDepthSpan: { value: 1800 }, uVolCol: { value: new THREE.Color() }, uVolDir: { value: new THREE.Vector3(0, 0, -1) }, uSrcMode: { value: 0 },
+  uHoverId: { value: -1 }, uHoverAmt: { value: 0 }, uHoverId2: { value: -1 }, uHoverAmt2: { value: 0 }, uLUTex: { value: null }, uSurfTex: { value: null }, uEnvSdfTex: { value: _envSdfPlaceholder }, uTerrainDemTex: { value: _terrainDemPlaceholder }, uIsqC: { value: new THREE.Vector2(390, -1492) }, uGreenBlur: { value: null }, uVolOn: { value: 0 }, uShadowTex: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex2: { value: null }, uShadowMat2: { value: new THREE.Matrix4() }, uShadowBlend: { value: 0 }, uShadowTexel: { value: 1 / Math.max(1024, CFG.shadow) }, uShadowNrmBias: { value: 0.38 }, uShadowBias: { value: -0.0004 }, uShadowDepthSpan: { value: 1800 }, uVolCol: { value: new THREE.Color() }, uVolDir: { value: new THREE.Vector3(0, 0, -1) }, uSrcMode: { value: 0 }, uLensLUT: { value: lensLutTex }, uLensMix: { value: 0 },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmbCol: { value: new THREE.Color(0.4, 0.4, 0.4) },
   uSkyZenCol: { value: new THREE.Color(0.18, 0.45, 0.84) }, uSkyHorCol: { value: new THREE.Color(0.72, 0.78, 0.86) }, uMoonK: { value: 0 }, uOvercast: { value: 0 },
   uHazeT: { value: 0 }, uWindOn: { value: 0 }, uWindArr: { value: null }, uWindIdx0: { value: 0 }, uWindIdx1: { value: 0 }, uWindMix: { value: 0 },
@@ -1335,6 +1348,6 @@ const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.c
 }
 
   Object.assign(ctx, {
-    GLSL_COMMON, REV_Z, U, WF, aoCam, canvas, gustAt, hoverable, ortho, patch, persp, renderer, rep, scene, setMeta, windAt, windBase
+    GLSL_COMMON, REV_Z, U, WF, aoCam, canvas, gustAt, hoverable, lensLutData, lensLutTex, ortho, patch, persp, renderer, rep, scene, setMeta, windAt, windBase
   });
 }

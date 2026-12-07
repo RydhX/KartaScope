@@ -104,6 +104,37 @@ export async function initOsmData(ctx) {
       let tot = 0;
       for (const o of L) { o.c0 = tot; tot += o.len; }
       let W = 0, H = 0, done = 0, cam0 = null;
+      // KINETIC ROAD FLOW: SVG overlay of telemetry pulses gliding along the real projected arterials (CSS stroke-dashoffset only).
+      const SVGNS = 'http://www.w3.org/2000/svg', FLOW_MOTION = !matchMedia('(prefers-reduced-motion:reduce)').matches;
+      const FLOW_MAX = [22, 14], FLOW_MIN_PX = [70, 120], BASE_A = [0.16, 0.16, 0.11, 0.085, 0.07];
+      const fl = document.createElementNS(SVGNS, 'svg'); fl.id = 'lflow'; fl.setAttribute('aria-hidden', 'true'); cv.after(fl);
+      let flN = [0, 0];
+      const flowReset = cam => {
+        flN = [0, 0];
+        fl.setAttribute('viewBox', `0 0 ${W} ${H}`);
+        V.set(mx, 0, mz).project(cam); // Tugu Pal Putih node (CFG.start = city origin)
+        const nx = ((V.x + 1) * 0.5 * W).toFixed(1), ny = ((1 - V.y) * 0.5 * H).toFixed(1);
+        fl.innerHTML = `<g class="lnode" transform="translate(${nx} ${ny})"><circle class="ln-r" r="176"/><circle class="ln-b" r="168"/><path class="ln-t" d="M0-184v14M0 170v14M-184 0h14M170 0h14"/></g>`;
+      };
+      const addFlow = (o, i) => {
+        const c = o.rk <= 1 ? 0 : o.rk === 2 ? 1 : -1;
+        if (!FLOW_MOTION || c < 0 || flN[c] >= FLOW_MAX[c] || o.sl < FLOW_MIN_PX[c]) return;
+        const h = (Math.imul(i + 1, 2654435761) >>> 0) / 4294967296; // deterministic per-road phase
+        const s = o.s, n = s.length / 2, rev = (flN[0] + flN[1]) & 1; // alternate direction: inbound / outbound
+        let d = '';
+        for (let j = 0; j < n; j++) { const k = (rev ? n - 1 - j : j) * 2; d += (j ? 'L' : 'M') + s[k].toFixed(1) + ' ' + s[k + 1].toFixed(1); }
+        const len = o.sl, T = Math.min(c ? 34 : 68, len * 0.5);
+        const dur = Math.min(9, Math.max(4, len / (c ? 70 : 95) + h * 2.5)), del = (-h * dur).toFixed(2);
+        // tapered streak = stacked dashes sharing one front edge: offset_x = offset - T + Tx
+        const LAY = c ? [['lf-i', T]] : [['lf-t', T], ['lf-m', T * 0.45], ['lf-h', T * 0.16]];
+        for (const [cls, tx] of LAY) {
+          const p = document.createElementNS(SVGNS, 'path');
+          p.setAttribute('d', d); p.setAttribute('class', 'lf ' + cls);
+          p.style.cssText = `stroke-dasharray:${tx.toFixed(1)} ${(len + T + 8).toFixed(1)};--a:${tx.toFixed(1)}px;--b:${(-len - T + tx).toFixed(1)}px;animation-duration:${dur.toFixed(2)}s;animation-delay:${del}s`;
+          fl.appendChild(p);
+        }
+        flN[c]++;
+      };
       const setup = cam => {
         W = innerWidth; H = innerHeight;
         cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); done = 0;
@@ -117,31 +148,34 @@ export async function initOsmData(ctx) {
         cam0 = cam; cam.updateMatrixWorld();
         for (const o of L) {
           const s = new Float32Array(o.p.length * 2);
-          let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+          let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, sl = 0;
           for (let i = 0; i < o.p.length; i++) {
             V.set(o.p[i][0], 0, o.p[i][1]).project(cam);
             const x = (V.x + 1) * 0.5 * W, y = (1 - V.y) * 0.5 * H;
             s[i * 2] = x; s[i * 2 + 1] = y;
+            if (i) sl += Math.hypot(x - s[i * 2 - 2], y - s[i * 2 - 1]);
             if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
           }
-          o.s = s; o.vis = x1 > -20 && x0 < W + 20 && y1 > -20 && y0 < H + 20;
+          o.s = s; o.sl = sl; o.vis = x1 > -20 && x0 < W + 20 && y1 > -20 && y0 < H + 20;
         }
         g2d.setTransform(dpr, 0, 0, dpr, 0, 0);
         g2d.clearRect(0, 0, W, H);
         g2d.lineCap = 'round'; g2d.lineJoin = 'round';
+        flowReset(cam);
       };
       const draw = () => {
         if (!L.length) return;
         if (!W) setup(null);
         const f = LMAP.d * tot; let rk = -1;
         while (done < L.length && L[done].c0 + L[done].len <= f) {
-          const o = L[done++]; if (!o.vis) continue;
+          const oi = done++, o = L[oi]; if (!o.vis) continue;
           if (o.rk !== rk) {
             if (rk >= 0) g2d.stroke();
-            rk = o.rk; g2d.beginPath(); g2d.lineWidth = STY[rk][0]; g2d.strokeStyle = `rgba(201,242,59,${STY[rk][1]})`;
+            rk = o.rk; g2d.beginPath(); g2d.lineWidth = STY[rk][0]; g2d.strokeStyle = `rgba(15,23,42,${BASE_A[rk]})`;
           }
           const s = o.s; g2d.moveTo(s[0], s[1]);
           for (let i = 2; i < s.length; i += 2) g2d.lineTo(s[i], s[i + 1]);
+          addFlow(o, oi);
         }
         if (rk >= 0) g2d.stroke();
       };
@@ -169,8 +203,9 @@ function loop(){if(!on)return;const t=performance.now()/1000;
   for(let k=0;k<5;k++)for(let l=0;l<NB;l++){g.lineWidth=LW[k]*(.6+.4*l/(NB-1));g.strokeStyle='rgba(236,252,170,'+(AL[k]*(l+1)/NB*.9).toFixed(3)+')';g.stroke(Q[k][l]);}}
  (self.requestAnimationFrame||(f=>setTimeout(f,16)))(loop);}
 `;
+      const LOADER_SWEEP = false; // loader terang: hanya jalan yang tergambar mengikuti progres, tanpa gelombang cahaya dekoratif
       let sw = null, wk = null, swDone = 0, swKey = '', swAt = 0;
-      if (!matchMedia('(prefers-reduced-motion:reduce)').matches && HTMLCanvasElement.prototype.transferControlToOffscreen) {
+      if (LOADER_SWEEP && !matchMedia('(prefers-reduced-motion:reduce)').matches && HTMLCanvasElement.prototype.transferControlToOffscreen) {
         try {
           sw = document.createElement('canvas'); sw.id = 'lsweep'; sw.setAttribute('aria-hidden', 'true'); cv.after(sw);
           const blobUrl = URL.createObjectURL(new Blob([WSRC], { type: 'text/javascript' }));
@@ -211,7 +246,7 @@ function loop(){if(!on)return;const t=performance.now()/1000;
         if (_lmapRaf) { cancelAnimationFrame(_lmapRaf); _lmapRaf = 0; }
         window.removeEventListener('resize', onLmapResize);
         L.length = 0;
-        cv.width = 0; cv.height = 0; if (wk) { wk.postMessage({ t: 'stop' }); wk = null; } sw?.remove();
+        cv.width = 0; cv.height = 0; fl.remove(); if (wk) { wk.postMessage({ t: 'stop' }); wk = null; } sw?.remove();
         LMAP.draw = null; LMAP.redraw = null; LMAP.dispose = null;
       };
       window.addEventListener('resize', onLmapResize);
