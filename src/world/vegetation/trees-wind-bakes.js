@@ -656,7 +656,7 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
     }
     return false;
   };
-  let nY = 0; const CAPY = T3(10500, 20000, 29000);
+  let nY = 0; const CAPY = CFG.isMobile ? 2600 : T3(5500, 20000, 29000);
   const _yCand = [];
   for (const B of MODB) { if (!/kampung|rumah/.test(B.typ)) continue; const q0 = hj(B.c[0] * 0.13, B.c[1] * 0.17); if (q0 > (B.typ === 'rumah' ? 0.55 : 0.35)) continue;
     const ring = B.ring; let bestL = 0, bi = 0; for (let k = 0; k < ring.length; k++) { const a = ring[k], b = ring[(k + 1) % ring.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > bestL) { bestL = l; bi = k; } }
@@ -696,7 +696,7 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
     return false;
   };
   const vn = (x, z) => { const i = Math.floor(x), j = Math.floor(z), f = x - i, g = z - j, u = f * f * (3 - 2 * f), w = g * g * (3 - 2 * g), a = hj(i, j), b = hj(i + 1, j), c = hj(i, j + 1), d = hj(i + 1, j + 1); return a + (b - a) * u + (c - a) * w + (a - b - c + d) * u * w; };
-  let nL = 0; const CAPL = T3(11500, 21000, 31000), G = 13;
+  let nL = 0; const CAPL = CFG.isMobile ? 2400 : T3(5500, 21000, 31000), G = 13;
   const _lCand = [];
   let _gt0 = performance.now(), _gr = 0;
   for (let z = SZ0 + G / 2; z < SZ0 + SD; z += G) {
@@ -756,7 +756,7 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
        menggunakan 7 palet ekologi distrik di SELURUH 16 spesies SPEC[0..15]
        (ZERO pohon generik seragam, 100% bebas aspal, gedung, & flyover rendah!)
        ========================================================================= */
-    const CAP_JS = T3(13500, 18500, 23000);
+    const CAP_JS = CFG.isMobile ? 1200 : T3(6000, 18500, 23000);
     let nJs = 0;
     const pickSp = (q, cdf) => {
       for (let i = 0; i < cdf.length; i++) if (q <= cdf[i][0]) return cdf[i][1];
@@ -2129,10 +2129,11 @@ function updateTreeLOD(force) {
   const ppmBase = innerHeight / Math.max(1, viewH(z));
   TREE_STATS[0] = 0; TREE_STATS[1] = 0; TREE_STATS[2] = 0;
   let anyNear = false;
+  const nearPpmThr = CFG.quality === 'lite' ? 2.95 : 2.25;
   for (let i = 0; i < TREE_TILES.length; i++) {
     const tile = TREE_TILES[i];
     const ppmEff = pP > 0.001 ? ppmBase * (1 + pP * (dRef / Math.max(1, Math.hypot(tile.cx - cx, cy, tile.cz - cz)) - 1)) : ppmBase;
-    const useNear = ppmEff >= 2.25;
+    const useNear = ppmEff >= nearPpmThr;
     tile._wantNear = useNear;
     if (useNear) { anyNear = true; TREE_STATS[1] += tile.count; }
     else TREE_STATS[2] += tile.count;

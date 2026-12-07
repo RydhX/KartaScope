@@ -157,7 +157,7 @@ async function boot() {
   });
   window.__analysisManager = ctx.analysisManager;
   await step('cameraHud', () => initCameraPickingHud(ctx));
-  await step('audio', () => initAudio(ctx));
+  if (!ctx.CFG?.skipHeavySubsystems) await step('audio', () => initAudio(ctx));
   await step('shadowsWindAQ', () => initShadowsWindAQ(ctx));
   await step('frameLoop', () => initFrameLoop(ctx));
 
@@ -190,7 +190,7 @@ async function boot() {
       ctx.audio?.refreshDynamicAnchors?.();
     }],
     ['transitDecor', () => initTransitDecor(ctx)],
-    ['trainsPedsLife', () => initTrainsPedsLife(ctx)],
+    ['trainsPedsLife', () => (ctx.CFG?.skipHeavySubsystems ? null : initTrainsPedsLife(ctx))],
   ];
   (async () => {
     for (const [name, fn] of stage1Tasks) {

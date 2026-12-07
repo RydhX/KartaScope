@@ -621,6 +621,7 @@ function stepStreaks(dt, t) {
   stMesh.visible = !!any; if (any) { stGeo.attributes.position.needsUpdate = true; stGeo.attributes.aR.needsUpdate = true; }
 }
 function stepSweep(dt, t, vh, z) {
+  if (CFG.isMobile) return;
   const S = SWEEP, R = THREE.MathUtils.clamp(vh * 0.06, 5, 45), dk = Math.exp(-dt * 1.7); S.cool -= dt;
   for (let i = 0; i < 16; i++) { const p = S.P[i]; p.s *= dk; p.fx *= dk; p.fz *= dk; }
   const vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
@@ -871,10 +872,13 @@ function setQualityPreset(name, { persist = true } = {}) {
   applyPresetToConfig(CFG, key, window.devicePixelRatio || 1, {
     noTaa,
     fastMobile: CFG.fastMobile,
+    isMobile: CFG.isMobile,
     maxTexSize: GPU.mts || 4096,
   });
   GPU.quality = key;
   U.uQualityTier.value = CFG.qualityTier;
+  renderer.toneMapping = CFG.directRender ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
+  renderer.toneMappingExposure = CFG.directRender ? 1.06 : 1.0;
   Object.assign(AQ.base, {
     vol: CFG.vol,
     ao: CFG.ao,

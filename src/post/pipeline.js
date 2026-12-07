@@ -11,18 +11,21 @@ export function initPostPipeline(ctx) {
     ATLAS_N, CDBG, CELESTIAL, CELL, CFG, CLOUDS, CLOUD_OVL_U, GLSL_COMMON, GPU, GREEN, JET_SPEC, LAMPS, MOBILE, MODB, PEDS, REV_Z, SX0, SX1, SZ0, SZ1, TMAT, TRAINS, TREES, U, VEH, aoCam, boltMesh, cloudMesh, cloudU, cloudVeilMesh, cloudVeilU, contrailMesh, flashBeam, grassU, hj, inView, leafAtlas, patch, rain, renderer, scene, trainAt
   } = ctx;
 const RT_TYPE = GPU.colorBufferHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
-const sceneRT = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
+const _skipHeavyPost = Boolean(CFG.fastMobile || CFG.isConstrainedDevice);
+const _initRTW = CFG.directRender ? 4 : Math.max(1, innerWidth);
+const _initRTH = CFG.directRender ? 4 : Math.max(1, innerHeight);
+const sceneRT = new THREE.WebGLRenderTarget(_initRTW, _initRTH, {
   type: RT_TYPE,
   samples: CFG.msaa,
   /* Three.js r180 getInternalDepthFormat memakai DEPTH_COMPONENT32F untuk renderbuffer MSAA & DepthTexture -> presisi Reverse-Z 32-bit penuh! */
-  depthTexture: new THREE.DepthTexture(innerWidth, innerHeight, THREE.FloatType)
+  depthTexture: new THREE.DepthTexture(_initRTW, _initRTH, THREE.FloatType)
 });
 sceneRT.depthTexture.minFilter = THREE.NearestFilter;
 sceneRT.depthTexture.magFilter = THREE.NearestFilter;
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(_initRTW, _initRTH, {
   type: RT_TYPE, samples: 0, depthBuffer: false,
 }));
-composer.setPixelRatio(CFG.dpr); composer.setSize(innerWidth, innerHeight);
+composer.setPixelRatio(CFG.dpr); composer.setSize(_initRTW, _initRTH);
 /* Zero-copy sceneRT handoff guard: ensures sceneRT is NEVER swapped into writeBuffer by downstream passes (zero WebGL2 depth feedback loops!) */
 const _origSwapBuffers = composer.swapBuffers.bind(composer);
 composer.swapBuffers = function () {
@@ -202,7 +205,7 @@ const depthCopy = CFG.msaa > 0
   : { rt: { texture: sceneRT.depthTexture }, enabled: false, setSize() {} };
 const sceneDepthTex = depthCopy.rt.texture;
 let gtao = null, gtaoMatO = null, gtaoMatP = null;
-if (!CFG.fastMobile && !GPU.isSoftware) {
+if (!_skipHeavyPost && !GPU.isSoftware) {
   gtao = new GTAOPass(scene, aoCam, CFG.ao ? innerWidth : 4, CFG.ao ? innerHeight : 4);
   gtao.updateGtaoMaterial({ radius: 4.8, distanceExponent: 1.4, thickness: 4.4, scale: 1.35, samples: Math.max(4, CFG.gtaoSamples || 4), distanceFallOff: 1 });
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2.8, normalPhi: 4.0, radius: 5, rings: 2, samples: CFG.gtaoPdSamples || (GPU.tier >= 3 ? 6 : 4) });
@@ -970,7 +973,7 @@ class VolumetricPass extends Pass {
     this.qComp.render(renderer);
   }
 }
-const volPass = (!CFG.fastMobile) ? (() => { const v = new VolumetricPass(); v.enabled = Boolean(CFG.vol); return v; })() : {
+const volPass = (!_skipHeavyPost) ? (() => { const v = new VolumetricPass(); v.enabled = Boolean(CFG.vol); return v; })() : {
   enabled: false, needsSwap: false, unjitteredVP: new THREE.Matrix4(),
   rayMat: { uniforms: { uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() }, uIsOrtho: { value: 1 }, uMist: { value: 0 }, uVolN: { value: 0 }, uLowSunK: { value: 0 }, uRayLen: { value: 0 }, uHRange: { value: 0 }, uClHaze: { value: 0 }, uSemK: { value: 0 }, uMistOff: { value: new THREE.Vector2() }, uVEye: { value: new THREE.Vector3() }, uStir: { value: new THREE.Vector3() } } },
   blurMat: { uniforms: { uSun: { value: new THREE.Vector2() }, uSunDir2D: { value: new THREE.Vector2(0.7, -0.3) }, uAsp: { value: 1.5 }, uJ: { value: 0 }, uLen: { value: 0 }, uMix: { value: 0 } } },
@@ -1005,7 +1008,7 @@ function shaftAnchor() {
   VOL_NF.value.set(ctx.state.cam.near, ctx.state.cam.far, ctx.state.cam.isOrthographicCamera ? 1 : 0);
   if (ctx.state.cam.isOrthographicCamera) VOL_TOL.value.set(Math.max(1.5, vh * 0.004), 0); else VOL_TOL.value.set(0.6, 0.012);
 }
-if (!CFG.fastMobile) composer.addPass(volPass);
+if (!_skipHeavyPost) composer.addPass(volPass);
 /* ---------- POST-GTAO / POST-SSCS ATMOSPHERIC OVERLAY PASS (STYLE 02 VOLUMETRIC CLOUDS + SIZE-MATCHED RAIN CURTAIN + PART/CARVE POINTER TRAIL!) ----------
    - Satu pipeline bersih tanpa konflik uniform: per-cloud analytical Ray-AABB + front-to-back sort + exact Style 02 local sphere-trace!
    - Nol clipping tepi slab di Ortho (awan mengapung alami di atas diorama), tirai hujan 100% dikunci ke perut & lebar awan induknya! */
@@ -2572,8 +2575,8 @@ const SANE = new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexSha
   /* cek NaN/Inf lewat pola bit IEEE (eksponen semua 1). "x == x" bisa dioptimasi compiler jadi selalu benar (terbukti di
      SwiftShader/ANGLE): NaN di kanal G/B lolos, layar menampilkannya 0 → bintik MERAH di batang Monas saat transisi perspektif */
   fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; bool bad(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u || abs(x) > 6e4; } void main(){ vec4 c = texture2D(tDiffuse, vUv); if (bad(c.r) || bad(c.g) || bad(c.b)) c.rgb = vec3(0.0); gl_FragColor = vec4(clamp(c.rgb, 0.0, 48.0), bad(c.a) ? 1.0 : c.a); }' });
-SANE.material.depthTest = SANE.material.depthWrite = false; SANE.enabled = !CFG.taa && Boolean(CFG.bloom) && !CFG.fastMobile; /* quad layar penuh tidak boleh menulis depth; saat TAA aktif sanitasi IEEE NaN/Inf sudah menyatu di TAAPass.res */
-if (!CFG.fastMobile) composer.addPass(SANE);
+SANE.material.depthTest = SANE.material.depthWrite = false; SANE.enabled = !CFG.taa && Boolean(CFG.bloom) && !_skipHeavyPost; /* quad layar penuh tidak boleh menulis depth; saat TAA aktif sanitasi IEEE NaN/Inf sudah menyatu di TAAPass.res */
+if (!_skipHeavyPost) composer.addPass(SANE);
 /* ---------- TAA: kamera ortho digeser sub-piksel tiap frame (Halton 2,3), history direproyeksi lalu dijepit ke varians tetangga.
    Pada ortho dengan arah pandang yang sama, geser & zoom = transformasi afin layar yang tak bergantung kedalaman, jadi
    reproyeksi eksak tanpa velocity buffer. Saat rotasi (Q/E) bobot history diturunkan. History disimpan dalam ruang
@@ -2653,15 +2656,15 @@ class TAAPass extends Pass {
     this.i = 1 - this.i; this.valid = true; }
 }
 /* [PERF] SMAA hanya dialokasikan bila TAA dimatikan (?notaa) dan bukan Tier-0 fastMobile! */
-const smaa = (!/nosmaa/.test(location.search) && !CFG.taa && !CFG.fastMobile)
+const smaa = (!/nosmaa/.test(location.search) && !CFG.taa && !_skipHeavyPost)
   ? (() => { const s = new SMAAPass(); composer.addPass(s); Object.values(s).forEach(v => { if (v && v.isMaterial) v.depthTest = v.depthWrite = false; }); return s; })()
   : { enabled: false };
-const taa = !CFG.fastMobile
+const taa = !_skipHeavyPost
   ? (() => { const t = new TAAPass(); t.enabled = Boolean(CFG.taa); composer.addPass(t); return t; })()
   : { enabled: false, valid: false, res: { uniforms: { uRe: { value: new THREE.Matrix4() }, uZ: { value: 0 }, tDepth: { value: null }, uDepthOn: { value: 0 }, uA: { value: 0.1 }, uZoomVel: { value: 0 } } }, out: { uniforms: { uK: { value: 0 } } }, setSize() {} };
 /* [POST-TAA CLOUDS] Awan Style 02, cirrostratus, contrail, & tirai hujan dikomposit SETELAH TAA -> nol ghosting/smear dari reproyeksi depth tanah! */
 composer.addPass(cloudOvlPass);
-const JIT = { on: Boolean(CFG.taa && !CFG.fastMobile), k: 0, vp: new THREE.Matrix4(), vpPrev: new THREE.Matrix4(), projClean: new THREE.Matrix4(), invProjClean: new THREE.Matrix4(), had: false, yaw: 0 };
+const JIT = { on: Boolean(CFG.taa && !_skipHeavyPost), k: 0, vp: new THREE.Matrix4(), vpPrev: new THREE.Matrix4(), projClean: new THREE.Matrix4(), invProjClean: new THREE.Matrix4(), had: false, yaw: 0 };
 const _invVP = new THREE.Matrix4(), _v4 = new THREE.Vector4();
 const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 /* [EXPOSURE-NORMALIZED JIMENEZ DUAL-FILTER KAWASE BLOOM]
@@ -2861,7 +2864,8 @@ class BokehPass extends Pass {
   constructor(w, h) {
     super();
     this.needsSwap = false;
-    const hw = Math.max(2, Math.round(w * 0.5)), hh = Math.max(2, Math.round(h * 0.5));
+    const hw = CFG.bokeh ? Math.max(2, Math.round(w * 0.5)) : 4;
+    const hh = CFG.bokeh ? Math.max(2, Math.round(h * 0.5)) : 4;
     const opts = { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     this.rtA = new THREE.WebGLRenderTarget(hw, hh, opts);
     this.rt = new THREE.WebGLRenderTarget(hw, hh, opts);

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { CITY_CONFIG, isSyntheticDataMode } from '../config/city-config.js';
+import { detectMobileAndConstrained } from '../core/capabilities.js';
+import { createMobileCorridorFilter } from '../world/buildings/mobile-corridor.js';
 
 async function fetchOsmOffThread(url) {
   if (typeof Worker !== 'undefined') {
@@ -259,6 +261,26 @@ function loop(){if(!on)return;const t=performance.now()/1000;
     const DROP_B = new Set();
     REC.b = REC.b.filter(r => !DROP_B.has(r.id));
     REC.p = REC.p.filter(r => !DROP_B.has(r.id));
+  }
+  // Mobile / iOS Safari OOM guard: 1,400 m showcase corridor (Tugu / Malioboro / Kraton / UGM / full Kali Code).
+  // Filtering happens before BID/fid assignment so IDs stay deterministic and lens LUT / picking remain consistent.
+  {
+    const env = detectMobileAndConstrained();
+    const full = typeof location !== 'undefined' && new URLSearchParams(location.search).get('fullcity') === '1';
+    if (env.mobileCorridorCapM > 0 && !full) {
+      const keep = createMobileCorridorFilter({ radiusM: env.mobileCorridorCapM, qd: Qd, recW: REC.w });
+      const inCorridor = r => {
+        const ring = r.r && r.r[0] ? pts2(r.r[0]) : (r.p ? pts2(r.p) : null);
+        if (!ring || !ring.length) return true;
+        let cx = 0, cz = 0;
+        for (let i = 0; i < ring.length; i++) { cx += ring[i][0]; cz += ring[i][1]; }
+        return keep(cx / ring.length, cz / ring.length);
+      };
+      const before = REC.b.length;
+      REC.b = REC.b.filter(inCorridor);
+      REC.p = REC.p.filter(inCorridor);
+      ctx.state.mobileCorridor = { before, after: REC.b.length, capM: env.mobileCorridorCapM };
+    }
   }
   {
     const DROP_R = new Set();

@@ -251,3 +251,16 @@ html.fonts-ok #loader .lemblem .le-pin{animation:lpin .4s cubic-bezier(.22,1,.36
   #loader .lemblem .ldraw{animation:none!important;stroke-dashoffset:0}
   #loader .lemblem .le-wash,#loader .lemblem .le-pin{animation:none!important;opacity:1;transform:none}
 }
+
+/* Phase 1: compact portrait mobile HUD (iPhone-class), no horizontal overflow */
+@media (max-width:768px){
+  html,body{overflow-x:hidden;max-width:100vw}
+  #top{max-width:calc(100vw - 2*var(--gap) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:40px;padding:0 6px 0 12px;gap:8px;overflow:hidden;box-sizing:border-box}
+  #top *{min-width:0}
+  #dock{left:var(--gap);right:var(--gap);width:auto;max-width:calc(100vw - 2*var(--gap));box-sizing:border-box;bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+  #dock>.bar{gap:4px;padding:4px;max-height:34vh;overflow-y:auto;overflow-x:hidden;box-sizing:border-box}
+  #dock:not(.collapsed)~#lensPanel{visibility:hidden}
+  #lensPanel{max-height:calc(100dvh - 140px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow-y:auto;box-sizing:border-box;max-width:calc(100vw - 2*var(--gap))}
+  #tipwrap{max-width:100vw}
+  #tip{width:min(280px,calc(100vw - 2*var(--gap)));box-sizing:border-box}
+}

@@ -29,7 +29,8 @@ if (REV_Z) {
 }
 renderer.setPixelRatio(CFG.dpr); renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = Boolean(CFG.shadows); renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMapping = CFG.directRender ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
+renderer.toneMappingExposure = CFG.directRender ? 1.06 : 1.0;
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ctx.state.contextLost = true; }, false);
 canvas.addEventListener('webglcontextrestored', () => { ctx.state.contextLost = false; window.location.reload(); }, false);
 const scene = new THREE.Scene();
@@ -67,17 +68,67 @@ lensLutTex.colorSpace = THREE.SRGBColorSpace;
 lensLutTex.needsUpdate = true;
 ctx.resources?.markShared?.(lensLutTex);
 
+const _mk1x1Rgba = (bytes, isSurfPlaceholder = false) => {
+  const t = new THREE.DataTexture(new Uint8Array(bytes), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t._isPlaceholder = true;
+  if (isSurfPlaceholder) t._isSurfPlaceholder = true;
+  t.minFilter = THREE.LinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.needsUpdate = true;
+  ctx.resources?.markShared?.(t);
+  return t;
+};
+const _mk1x1R8 = (val) => {
+  const t = new THREE.DataTexture(new Uint8Array([val]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+  t._isPlaceholder = true;
+  t.unpackAlignment = 1;
+  t.minFilter = THREE.LinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.needsUpdate = true;
+  ctx.resources?.markShared?.(t);
+  return t;
+};
+const _surfPlaceholder = _mk1x1Rgba([128, 128, 255, 128], true);
+const _heightPlaceholder = new THREE.DataTexture(new Uint16Array([0, 0, 15360, 0]), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
+_heightPlaceholder._isPlaceholder = true;
+_heightPlaceholder._isSurfPlaceholder = true;
+_heightPlaceholder.minFilter = THREE.LinearFilter;
+_heightPlaceholder.magFilter = THREE.LinearFilter;
+_heightPlaceholder.wrapS = _heightPlaceholder.wrapT = THREE.ClampToEdgeWrapping;
+_heightPlaceholder.generateMipmaps = false;
+_heightPlaceholder.needsUpdate = true;
+ctx.resources?.markShared?.(_heightPlaceholder);
+
+const _windArrPlaceholder = new THREE.DataArrayTexture(new Uint8Array([128, 128, 128, 128]), 1, 1, 1);
+_windArrPlaceholder._isPlaceholder = true;
+_windArrPlaceholder.format = THREE.RGBAFormat;
+_windArrPlaceholder.type = THREE.UnsignedByteType;
+_windArrPlaceholder.minFilter = THREE.LinearFilter;
+_windArrPlaceholder.magFilter = THREE.LinearFilter;
+_windArrPlaceholder.wrapS = _windArrPlaceholder.wrapT = THREE.ClampToEdgeWrapping;
+_windArrPlaceholder.needsUpdate = true;
+ctx.resources?.markShared?.(_windArrPlaceholder);
+
+const _aoPlaceholder = _mk1x1R8(255);
+const _lampPlaceholder = _mk1x1R8(0);
+const _greenPlaceholder = _mk1x1R8(0);
+const _greenBlurPlaceholder = _mk1x1R8(0);
+const _smogPlaceholder = _mk1x1R8(64);
+const _luPlaceholder = _mk1x1Rgba([175, 172, 164, 0], false);
+
 const U = {
   uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uRevZ: { value: REV_Z ? 1 : 0 }, uQualityTier: { value: CFG.qualityTier ?? 1 },
   uWind: { value: new THREE.Vector3(...CFG.wind) }, uPush: { value: new THREE.Vector4(0, 0, 0, 30) }, uTrail: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uTrailB: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },
   uCamBack: { value: new THREE.Vector3(0, 1, 0) },
-  uAOTex: { value: null }, uLampTex: { value: null }, uGreenTex: { value: null },
+  uAOTex: { value: _aoPlaceholder }, uLampTex: { value: _lampPlaceholder }, uGreenTex: { value: _greenPlaceholder },
   uMapXf: { value: new THREE.Vector4(SX0, SZ0, SW, SD) },
   uHoverCol: { value: new THREE.Color().setRGB(0.79, 0.95, 0.23, THREE.SRGBColorSpace) },
-  uHoverId: { value: -1 }, uHoverAmt: { value: 0 }, uHoverId2: { value: -1 }, uHoverAmt2: { value: 0 }, uLUTex: { value: null }, uSurfTex: { value: null }, uEnvSdfTex: { value: _envSdfPlaceholder }, uTerrainDemTex: { value: _terrainDemPlaceholder }, uIsqC: { value: new THREE.Vector2(390, -1492) }, uGreenBlur: { value: null }, uVolOn: { value: 0 }, uShadowTex: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex2: { value: null }, uShadowMat2: { value: new THREE.Matrix4() }, uShadowBlend: { value: 0 }, uShadowTexel: { value: 1 / Math.max(1024, CFG.shadow) }, uShadowNrmBias: { value: 0.38 }, uShadowBias: { value: -0.0004 }, uShadowDepthSpan: { value: 1800 }, uVolCol: { value: new THREE.Color() }, uVolDir: { value: new THREE.Vector3(0, 0, -1) }, uSrcMode: { value: 0 }, uLensLUT: { value: lensLutTex }, uLensMix: { value: 0 },
+  uHoverId: { value: -1 }, uHoverAmt: { value: 0 }, uHoverId2: { value: -1 }, uHoverAmt2: { value: 0 }, uLUTex: { value: _luPlaceholder }, uSurfTex: { value: _surfPlaceholder }, uEnvSdfTex: { value: _envSdfPlaceholder }, uTerrainDemTex: { value: _terrainDemPlaceholder }, uIsqC: { value: new THREE.Vector2(390, -1492) }, uGreenBlur: { value: _greenBlurPlaceholder }, uVolOn: { value: 0 }, uShadowTex: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex2: { value: null }, uShadowMat2: { value: new THREE.Matrix4() }, uShadowBlend: { value: 0 }, uShadowTexel: { value: 1 / Math.max(1024, CFG.shadow) }, uShadowNrmBias: { value: 0.38 }, uShadowBias: { value: -0.0004 }, uShadowDepthSpan: { value: 1800 }, uVolCol: { value: new THREE.Color() }, uVolDir: { value: new THREE.Vector3(0, 0, -1) }, uSrcMode: { value: 0 }, uLensLUT: { value: lensLutTex }, uLensMix: { value: 0 },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmbCol: { value: new THREE.Color(0.4, 0.4, 0.4) },
   uSkyZenCol: { value: new THREE.Color(0.18, 0.45, 0.84) }, uSkyHorCol: { value: new THREE.Color(0.72, 0.78, 0.86) }, uMoonK: { value: 0 }, uOvercast: { value: 0 },
-  uHazeT: { value: 0 }, uWindOn: { value: 0 }, uWindArr: { value: null }, uWindIdx0: { value: 0 }, uWindIdx1: { value: 0 }, uWindMix: { value: 0 },
+  uHazeT: { value: 0 }, uWindOn: { value: 0 }, uWindArr: { value: _windArrPlaceholder }, uWindIdx0: { value: 0 }, uWindIdx1: { value: 0 }, uWindMix: { value: 0 },
   uWindAdv: { value: new THREE.Vector4(0, 0, 0, 0) }, uWindPh: { value: new THREE.Vector4(0, 0, 0, 0) }, uWindMeta: { value: new THREE.Vector4(3.8, 0.24, 0.28, 0) },
   uRainC: { value: new THREE.Vector3() }, uRainBox: { value: new THREE.Vector3(600, 260, 600) }, uRainOn: { value: 0 },
   uWeatherLUT: { value: null }, uWeatherLUTOn: { value: 0 },
@@ -85,13 +136,13 @@ const U = {
   uClPtr: { value: new THREE.Vector4(0, 418, 0, 0) }, uClPtrRad: { value: 32 },
   uHour: { value: 16 }, uFogRef: { value: new THREE.Vector3(6000, 900, 0) }, uFrameJ: { value: 0 }, uFogFar: { value: new THREE.Vector3(0.03, 0.2, 0) }, uFogFarCol: { value: new THREE.Color(0.7, 0.75, 0.8) }, uFogMie: { value: new THREE.Color(0.18, 0.14, 0.08) },
   uWallPBR: { value: null }, uTilePBR: { value: null }, uInteriorAtlas: { value: null }, uWaterNormTex: { value: null }, uWaterReflTex: { value: null }, uWaterReflMat: { value: new THREE.Matrix4() }, uWaterReflOn: { value: 0 }, uZoom: { value: 1.5 }, uPpm: { value: 1.5 }, uCel: { value: 0 }, uCelT: { value: 0 },
-  uCamXZ: { value: new THREE.Vector2() }, uCullR: { value: 900 }, uHeightTex: { value: null },
+  uCamXZ: { value: new THREE.Vector2() }, uCullR: { value: 900 }, uHeightTex: { value: _heightPlaceholder },
   uFlash: { value: 0 }, uFlashPos: { value: new THREE.Vector3(0, 440, 0) }, uSmog: { value: 0.45 }, uHeat: { value: 0 }, uSteam: { value: 0 },
   uRainCell: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 1, 0)) },
   /* SMOG MEDIUM DUNIA: uSmogP = (tinggi skala H m, puncak lapisan m, sigma ekstingsi /m, aktif 0/1); uSmogXf = slab (x0, z0, lebar, dalam) */
   uRise: { value: new THREE.Vector4(1e9, 0, 0, 260) }, /* [LOADER v2] reveal: x = jari-jari muka gelombang (m), yz = pusat, w = lebar pita; x ≥ 1e8 = mati */
   uGndA: { value: null }, uGndD: { value: null }, uGndOn: { value: 0 }, /* [GROUND v2] atlas tekstur tanah (diisi async) */
-  uSmogTex: { value: null }, uSmogP: { value: new THREE.Vector4(36, 250, 0.0062, 0) }, uSmogXf: { value: new THREE.Vector4(SX0, SZ0, SW, SD) },
+  uSmogTex: { value: _smogPlaceholder }, uSmogP: { value: new THREE.Vector4(36, 250, 0.0062, 0) }, uSmogXf: { value: new THREE.Vector4(SX0, SZ0, SW, SD) },
   /* [ATMOS v3] uSmogAdv = (drift terakumulasi x,z m, offset plume searah angin x,z m); uSmogCol = (tint per waktu, w = pendar lampu kota malam) */
   uSmogAdv: { value: new THREE.Vector4(0, 0, 0, 0) }, uSmogCol: { value: new THREE.Vector4(0.66, 0.58, 0.47, 0) },
 };
@@ -211,6 +262,22 @@ if (uCel < 0.5 && uQualityTier >= 0.5) {
       float _gMask = smoothstep(2.5, 6.0, _treeH) * _dayK * _stylSh * _sT * (1.0 - _wetGI * 0.6);
       reflectedLight.directDiffuse *= mix(1.0, mix(0.76, 1.18, _dapple), _gMask);
     }
+  }
+} else if (uCel < 0.5) {
+  /* [PERCEIVED ULTRA LITE GI] Zero-raymarch, zero-uHeightTex forward directional sun/hemisphere wall contrast & warm ground bounce */
+  vec3 _nWL = inverseTransformDirection(normal, viewMatrix);
+  float _dayKL = (1.0 - uNight) * smoothstep(0.015, 0.14, uSunDir.y);
+  float _wallKL = 1.0 - abs(_nWL.y);
+  float _lowKL = exp(-max(vWPos.y, 0.0) / 14.0);
+  vec3 _sunHL = normalize(vec3(uSunDir.x, 0.0, uSunDir.z) + 1e-5);
+  float _faceL = dot(_nWL, _sunHL) * 0.5 + 0.5;
+  vec3 _skyOppL = mix(vec3(0.79, 0.88, 1.08), vec3(1.06, 0.88, 0.72), uMoonK);
+  vec3 _skyKeyL = mix(vec3(1.13, 1.04, 0.92), vec3(0.86, 0.95, 1.12), uMoonK);
+  vec3 _skyTintL = mix(_skyOppL, _skyKeyL, _faceL);
+  float _dirVisL = max(_dayKL, uMoonK * 0.65) * (1.0 - uOvercast * 0.55);
+  reflectedLight.indirectDiffuse *= mix(vec3(1.0), _skyTintL, _wallKL * _dirVisL * 0.92) * (1.0 - 0.12 * _lowKL * _wallKL);
+  if (_dayKL > 0.01) {
+    reflectedLight.indirectDiffuse += max(diffuseColor.rgb, vec3(0.03)) * uSunCol * (0.14 * _wallKL * _lowKL * _dayKL * smoothstep(0.03, 0.42, uSunDir.y) * (1.0 - uOvercast * 0.6));
   }
 }
 #endif`;
@@ -1085,7 +1152,8 @@ function patch(mat, key, fn, opt) {
             if (_uSmooth > 0.01) {
               float _uNdv = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
               float _uFres = 0.10 + 0.90 * pow(1.0 - _uNdv, 3.0);
-              float _uSkyV = mix(0.42 + 0.58 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 56.0, vWPos.y));
+              float _uSkySample = uQualityTier < 0.5 ? texture2D(uAOTex, mapUV(vWPos)).r : textureLod(uHeightTex, mapUV(vWPos), 0.0).b;
+              float _uSkyV = mix(0.42 + 0.58 * _uSkySample, 1.0, smoothstep(14.0, 56.0, vWPos.y));
               float _uZoomK = mix(0.76, 1.0, smoothstep(0.35, 0.95, uZoom));
               float _uSkyOcc = skyOccAt(vWPos.xz);
               radiance *= clamp(1.0 + _uSmooth * (0.28 + 0.95 * _uFres) * _uSkyV * _uZoomK * _uSkyOcc * (1.0 - uCel * 0.75), 1.0, 1.92);
@@ -1101,14 +1169,16 @@ function patch(mat, key, fn, opt) {
     }
     if (sh.fragmentShader.includes('#include <aomap_fragment>')) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
       {
-        if (uCel < 0.99 && uQualityTier >= 0.5) {
+        if (uCel < 0.99) {
           vec2 _mUv = mapUV(vWPos);
           float _ao2D = texture2D(uAOTex, _mUv).r;
           vec3 _albR = max(diffuseColor.rgb, vec3(0.03));
           float _albL = max(dot(_albR, vec3(0.2126, 0.7152, 0.0722)), 0.04);
           float _dL = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL;
-          /* Contact AO khusus kaki objek 0-3.8 m (canyonAO & colored ground radiosity sudah ditangani 1 pintu di ShaderChunk.aomap_fragment -> NOL double-AO!) */
-          float _aoContact = mix(1.0, smoothstep(0.04, 0.76, _ao2D) * 0.48 + 0.52, exp(-max(vWPos.y, 0.0) / 3.8));
+          /* Contact AO dari core-bakes R8 uAOTex: di Lite (uQualityTier < 0.5, tanpa GTAO/canyonAO) jangkauan vertikal diperluas ke 9.5 m agar blok padat & halaman dalam berdimensi tajam! */
+          float _aoHScale = uQualityTier < 0.5 ? 9.5 : 3.8;
+          float _aoFloor = uQualityTier < 0.5 ? 0.38 : 0.52;
+          float _aoContact = mix(1.0, smoothstep(0.04, 0.78, _ao2D) * (1.0 - _aoFloor) + _aoFloor, exp(-max(vWPos.y, 0.0) / _aoHScale));
           vec3 _mbAO = max(vec3(_aoContact), ((_aoContact * (2.0404 * _albR - 0.3324) + (-4.7951 * _albR + 0.6417)) * _aoContact + (2.7552 * _albR + 0.6903)) * _aoContact);
           /* Night Streetlight GI (sodium/LED uplight dari uLampTex — di-skip 100% di siang hari!) */
           vec3 _lampB = vec3(0.0);

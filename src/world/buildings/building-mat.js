@@ -394,10 +394,16 @@ function buildingMat() {
         float rVal = wp1.a;
         if (zDet > 0.005) {
           vec4 wp2 = texture2D(uWallPBR, vUvW * 0.72 + vec2(0.0, seed * 0.17));
-          vec4 wp3 = texture2D(uWallPBR, vUvW * 2.25);
-          aoVal = mix(wp1.b, mix(wp1.b, wp2.b * 0.7 + wp3.b * 0.3, 0.35 + 0.45 * closeK), zDet);
-          rVal = mix(wp1.a, wp2.a * 0.55 + wp3.a * 0.45, (0.3 + 0.5 * closeK) * zDet);
-          bumpH = (wp1.r * 0.42 + wp2.r * 0.38 + wp3.g * (0.22 + 0.38 * closeK)) * wallM0 * (1.0 - uCel * 0.92) * smoothstep(0.72, 1.35, uPpm);
+          if (uQualityTier >= 0.5 || uZoom >= 1.85) {
+            vec4 wp3 = texture2D(uWallPBR, vUvW * 2.25);
+            aoVal = mix(wp1.b, mix(wp1.b, wp2.b * 0.7 + wp3.b * 0.3, 0.35 + 0.45 * closeK), zDet);
+            rVal = mix(wp1.a, wp2.a * 0.55 + wp3.a * 0.45, (0.3 + 0.5 * closeK) * zDet);
+            bumpH = (wp1.r * 0.42 + wp2.r * 0.38 + wp3.g * (0.22 + 0.38 * closeK)) * wallM0 * (1.0 - uCel * 0.92) * smoothstep(0.72, 1.35, uPpm);
+          } else {
+            aoVal = mix(wp1.b, mix(wp1.b, wp2.b, 0.35 + 0.45 * closeK), zDet);
+            rVal = mix(wp1.a, wp2.a, (0.3 + 0.5 * closeK) * zDet);
+            bumpH = (wp1.r * 0.54 + wp2.r * 0.46) * wallM0 * (1.0 - uCel * 0.92) * smoothstep(0.72, 1.35, uPpm);
+          }
         }
         pbrAO = mix(1.0, aoVal, wallM0 * 0.85 * (1.0 - uCel * 0.90));
         pbrR = rVal;
@@ -406,7 +412,7 @@ function buildingMat() {
         float _tsAA = smoothstep(1.4, 3.2, _tsH / max(fwYb, 1e-3));
         float topShade = 1.0 - mix(0.28, 0.34, uCel) * (1.0 - smoothstep(0.0, _tsH + fwYb * 1.8, vInfo.w - vUvW.y)) * _tsAA;
         bCol *= mix(1.0, topShade, wallM0);
-        if (zDet > 0.005) {
+        if (zDet > 0.005 && (uQualityTier >= 0.5 || uZoom >= 1.85)) {
           float _ybW = max(0.0, vUvW.y - vMeta.w);
           float _ageW = hash11(seed * 73.1 + 0.41) * mix(1.0, 0.42, smoothstep(26.0, 58.0, vInfo.w));
           /* Layer 6 Jakarta Tropical Weathering: parapet runoff, window-sill AC drips, basal capillary dampness, & sun-faded plaster */
@@ -537,7 +543,10 @@ function buildingMat() {
         }
         if (kamp || ruko) bCol *= 1.0 - 0.16 * (1.0 - smoothstep(0.1, 0.9, yb2)) * smoothstep(0.35, 0.65, fbm(vec2(vUvW.x * 0.3, seed)));
       }
-      float aoW = isRoof > 0.5 ? 1.0 : mix(0.78, 1.0, 1.0 - exp(-vWPos.y / 4.2));
+      float _bldAoTex = uQualityTier < 0.5 ? texture2D(uAOTex, mapUV(vWPos)).r : 1.0;
+      float aoW = isRoof > 0.5
+        ? (uQualityTier < 0.5 ? mix(0.88, 1.0, _bldAoTex) : 1.0)
+        : mix(uQualityTier < 0.5 ? (0.68 + 0.14 * _bldAoTex) : 0.78, 1.0, 1.0 - exp(-vWPos.y / 4.6));
       /* 6 warna kaca curtain wall Grade-A Jakarta (safir biru, zamrud teal, perak gletser, perunggu asap, biru kobalt, platinum!) */
       float gt = hash11(seed * 41.3);
       vec3 cwTint = gt < 0.22 ? vec3(0.05,0.14,0.26)
@@ -626,7 +635,8 @@ function buildingMat() {
       float ndvG = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
       float fresG = 0.08 + 0.92 * pow(1.0 - ndvG, 3.6);
       float _specZoomK = (1.0 - smoothstep(0.10, 0.30, fwU * 0.45)) * smoothstep(0.40, 1.15, uZoom);
-      float _aoReflG = mix(0.48 + 0.52 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 58.0, vWPos.y));
+      float _skyReflOcc = uQualityTier < 0.5 ? texture2D(uAOTex, mapUV(vWPos)).r : textureLod(uHeightTex, mapUV(vWPos), 0.0).b;
+      float _aoReflG = mix(0.48 + 0.52 * _skyReflOcc, 1.0, smoothstep(14.0, 58.0, vWPos.y));
       float _bSkyOcc = skyOccAt(vWPos.xz);
       float roofSpec = (isRoof > 1.5 ? 0.16 : isZincR > 0.5 ? 0.30 : 0.0) * fresG * (0.35 + 0.65 * _specZoomK) * (1.0 - uCel * 0.75);
       float _winBoost = winMask * (1.0 - frameMask) * (0.30 + 0.58 * glass) * (0.40 + 0.75 * fresG) * (0.55 + 0.45 * _specZoomK) * _aoReflG;

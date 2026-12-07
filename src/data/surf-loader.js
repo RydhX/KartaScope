@@ -187,11 +187,38 @@ function applySurfTextures(ctx, res, g2, sourceTag) {
 }
 
 export async function initSurfaceMaps(ctx) {
-  const { GPU, META, U } = ctx;
+  const { CFG, GPU, META, U } = ctx;
   const g2 = resolveSurfCell(ctx);
   const tier = GPU?.tier;
   const cacheTag = `surf-height-g${g2}`;
   const forceProc = /[?&]procedural=1/.test(location.search);
+
+  // Constrained / Mobile OOM Guard: keep 1x1 neutral fallback DataTextures (~0 MB VRAM vs ~55 MB raw RGBA8+RGBA16F)
+  if (!forceProc && (CFG?.skipHeavyBakes || CFG?.isConstrainedDevice || GPU?.skipHeavyBakes)) {
+    if (!U.uSurfTex.value) {
+      const pSurf = new THREE.DataTexture(new Uint8Array([128, 128, 255, 128]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+      pSurf._isSurfPlaceholder = true;
+      pSurf.minFilter = THREE.LinearFilter;
+      pSurf.magFilter = THREE.LinearFilter;
+      pSurf.wrapS = pSurf.wrapT = THREE.ClampToEdgeWrapping;
+      pSurf.needsUpdate = true;
+      ctx.resources?.markShared?.(pSurf);
+      U.uSurfTex.value = pSurf;
+    }
+    if (!U.uHeightTex.value) {
+      const pH = new THREE.DataTexture(new Uint16Array([0, 0, 15360, 0]), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
+      pH._isSurfPlaceholder = true;
+      pH.minFilter = THREE.LinearFilter;
+      pH.magFilter = THREE.LinearFilter;
+      pH.wrapS = pH.wrapT = THREE.ClampToEdgeWrapping;
+      pH.generateMipmaps = false;
+      pH.needsUpdate = true;
+      ctx.resources?.markShared?.(pH);
+      U.uHeightTex.value = pH;
+    }
+    window.__surf = { NX: 1, NZ: 1, G2: g2, source: 'constrained-placeholder', cached: false };
+    return;
+  }
 
   // Fast Path 1: Pre-compiled offline surf-height.bin.gz decoded in parallel Web Worker (0 ms critical path!)
   if (!forceProc && ctx.PREBAKED?.surfHeightPromise) {

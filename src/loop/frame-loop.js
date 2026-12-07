@@ -355,13 +355,17 @@ function tickBody(rafNow) {
         window.__perfBadge.textContent = `FPS ${fpsP} | DC ${rI.render.calls} | TRIS ${(rI.render.triangles / 1000).toFixed(0)}K | GEO ${rI.memory.geometries} | PROG ${rI.programs?.length || 0} | PLACE ${ps ? `${ps.visCells}/${ps.activeCells}c ${ps.visDrawCalls}dc ${(ps.visTris / 1000).toFixed(0)}Kt ${ps.estVramMB}MB ${ps.lastBuildMs}ms` : 'off'} | ZOOM ${z.toFixed(2)} PPM ${ppmNow.toFixed(2)}`;
       }
     }
-    const modKey = Math.round(CAM.cur.x / 48) + ',' + Math.round(CAM.cur.z / 48) + ',' + Math.round(ppmNow * 12) + ',' + (inCelPre ? 1 : 0) + ',' + Math.round(pProj * 10);
+    const isLiteQ = CFG.quality === 'lite';
+    const modKey = Math.round(CAM.cur.x / 48) + ',' + Math.round(CAM.cur.z / 48) + ',' + Math.round(ppmNow * 12) + ',' + (inCelPre ? 1 : 0) + ',' + Math.round(pProj * 10) + ',' + (isLiteQ ? 1 : 0);
     if (modKey !== window.__modKey) { window.__modKey = modKey;
       let anyShadowVisChanged = false;
+      const litePMinK = isLiteQ ? 1.45 : (GPU.tier ? 1 : 1.25);
       for (let i = 0; i < MODS.length; i++) { const m = MODS[i], d = m.userData; const dCam = Math.hypot(d.c[0] - CAM.cur.x, d.c[1] - CAM.cur.z);
         const hideInCel = inCelPre && d.bldgMod;
-        const maxR = THREE.MathUtils.lerp(orthoR + d.cell * 0.72, vr + d.cell * 0.78 + (d.cell > 500 ? vr * 0.7 : 0), p2);
-        const pMin = d.minZ * (GPU.tier ? 1 : 1.25);
+        const isMacroMod = d.unit === 'macro' || d.unit === 'strPier' || d.minZ <= 0;
+        const rK = (isLiteQ && !isMacroMod) ? 0.82 : 1.0;
+        const maxR = THREE.MathUtils.lerp((orthoR + d.cell * 0.72) * rK, (vr + d.cell * 0.78 + (d.cell > 500 ? vr * 0.7 : 0)) * rK, p2);
+        const pMin = d.minZ * litePMinK;
         const prevVis = m.visible, prevCast = m.castShadow;
         const vis = !hideInCel && (prevVis ? (ppmNow > pMin * 0.88 && dCam < maxR * 1.08) : (ppmNow > pMin && dCam < maxR));
         m.visible = vis;
@@ -374,7 +378,7 @@ function tickBody(rafNow) {
         const d = LMK_DETAIL[i], m = d.m, dCam = Math.hypot(d.cx - CAM.cur.x, d.cz - CAM.cur.z);
         const padR = d.cellR || 520;
         const maxR = THREE.MathUtils.lerp(orthoR + padR, vr + padR + 40, p2);
-        const pMin = d.minZ * (GPU.tier ? 1 : 1.25);
+        const pMin = d.minZ * (isLiteQ ? 1.35 : (GPU.tier ? 1 : 1.25));
         const prevVis = m.visible, prevCast = m.castShadow;
         const vis = !inCelPre && (prevVis ? (ppmNow > pMin * 0.90 && dCam < maxR * 1.08) : (ppmNow > pMin && dCam < maxR));
         m.visible = vis;
@@ -383,7 +387,8 @@ function tickBody(rafNow) {
       }
       if (anyShadowVisChanged) ctx.state._staticVisDirty = true; } }
   for (const ST of ctx.state.ELEVST) if (ST.roof) { const o = 1 - 0.9 * THREE.MathUtils.smoothstep(z, 4.5, 6.5), m = ST.roof.material; if (!m.transparent) m.transparent = true; m.opacity = o; m.depthWrite = o > 0.97; }
-  grassU.uGH.value = THREE.MathUtils.smoothstep(z, 2.6, 5.8); grass.visible = !inCelPre && z > 2.6; falling.visible = !inCelPre && z > 2.2; dustMat.uniforms.uDA.value = 0; dust.visible = false; moteMat.uniforms.uMA.value = THREE.MathUtils.smoothstep(z, 1.6, 2.6); motes.visible = !inCelPre && z > 1.6 && U.uNight.value < 0.9; moteMat.uniforms.uPxM.value = viewH(z) / vpH; fallMat.uniforms.uGH.value = THREE.MathUtils.smoothstep(z, 2.2, 3.2);
+  { const _zGr = CFG.quality === 'lite' ? 3.4 : 2.6, _zFl = CFG.quality === 'lite' ? 3.0 : 2.2, _zMt = CFG.quality === 'lite' ? 2.6 : 1.6;
+    grassU.uGH.value = THREE.MathUtils.smoothstep(z, _zGr, _zGr + 3.2); grass.visible = !inCelPre && !CFG.isMobile && z > _zGr; falling.visible = !inCelPre && !CFG.isMobile && z > _zFl; dustMat.uniforms.uDA.value = 0; dust.visible = false; moteMat.uniforms.uMA.value = THREE.MathUtils.smoothstep(z, _zMt, _zMt + 1.0); motes.visible = !inCelPre && !CFG.isMobile && z > _zMt && U.uNight.value < 0.9; moteMat.uniforms.uPxM.value = viewH(z) / vpH; fallMat.uniforms.uGH.value = THREE.MathUtils.smoothstep(z, _zFl, _zFl + 1.0); }
   { /* rumpun menutup jejak layar di tanah (persegi sempit hasil proyeksi iso 35°), bukan cakram uGS 140 m yang kehilangan tepi saat zoom dekat.
          Lebar helai dikompensasi dengan kerapatan rumpun/m² supaya bentang tipis tidak terbaca renggang */
     const vh = viewH(z), asp = vpW / vpH, sp = Math.sin(PITCH), yaw = CAM.cur.yaw;

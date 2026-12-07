@@ -22,9 +22,42 @@ const _SCR_W = typeof window !== 'undefined' ? (window.screen?.width || window.i
 const _SCR_H = typeof window !== 'undefined' ? (window.screen?.height || window.innerHeight || 720) : 720;
 const SMALL_SCREEN = Math.min(_SCR_W, _SCR_H) < 600;
 
+const _DEV_MEM = typeof navigator !== 'undefined' ? (Number(navigator.deviceMemory) || 0) : 0;
+
+export function detectMobileAndConstrained(env = {}) {
+  const ua = env.ua !== undefined ? String(env.ua || '') : UA;
+  const platform = env.platform !== undefined ? String(env.platform || '') : PLAT;
+  const maxTouchPoints = env.maxTouchPoints !== undefined ? (Number(env.maxTouchPoints) || 0) : MAX_TOUCH;
+  const deviceMemory = env.deviceMemory !== undefined ? (Number(env.deviceMemory) || 0) : _DEV_MEM;
+
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1);
+  const isIPhone = /iPhone|iPod/i.test(ua);
+  const isIPad = /iPad/i.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const isMobile = Boolean(isIOS || isAndroid || /Mobile/i.test(ua));
+  const isLowMemory = deviceMemory > 0 && deviceMemory <= 4;
+  const isConstrainedDevice = Boolean(isMobile || isLowMemory);
+
+  return {
+    isIOS,
+    isIPhone,
+    isIPad,
+    isAndroid,
+    isMobile,
+    isLowMemory,
+    isConstrainedDevice,
+    skipHeavyBakes: isConstrainedDevice,
+    skipHeavySubsystems: isMobile,
+    mobileCorridorCapM: isMobile ? 1400 : 0,
+  };
+}
+
+const _BOOT_ENV = detectMobileAndConstrained();
 export const IS_PHONE = IS_IPHONE || (IS_ANDROID && SMALL_SCREEN) || (COARSE && SMALL_SCREEN);
 export const IS_TABLET = IS_IPAD || (IS_ANDROID && !SMALL_SCREEN);
 export const MOBILE = IS_PHONE; // Touch phone form factor (iPad Pro M-series is NOT treated as weak mobile)
+export const IS_MOBILE = _BOOT_ENV.isMobile;
+export const IS_CONSTRAINED_DEVICE = _BOOT_ENV.isConstrainedDevice;
 export const TOUCH_DEVICE = COARSE || IS_IOS || IS_ANDROID;
 export const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion:reduce)').matches;
 
@@ -64,6 +97,9 @@ export const QUALITY_PRESETS = Object.freeze({
     bloomMips: 0,
     bokeh: false,
     bokehFast: true,
+    bakedAO: true,
+    perceivedUltraForward: true,
+    toneMapping: 'aces',
   }),
   balanced: Object.freeze({
     tier: 1,
@@ -96,6 +132,9 @@ export const QUALITY_PRESETS = Object.freeze({
     bloomMips: 3,
     bokeh: true,
     bokehFast: true,
+    bakedAO: true,
+    perceivedUltraForward: false,
+    toneMapping: 'agx',
   }),
   ultra: Object.freeze({
     tier: 2,
@@ -128,6 +167,9 @@ export const QUALITY_PRESETS = Object.freeze({
     bloomMips: 4,
     bokeh: true,
     bokehFast: false,
+    bakedAO: true,
+    perceivedUltraForward: false,
+    toneMapping: 'agx',
   }),
 });
 
@@ -143,6 +185,7 @@ export function normalizeQualityPreset(name) {
 export function classifyGpuPreset(rawRenderer = '', opts = {}) {
   const raw = String(rawRenderer || '');
   const {
+    isIOS = false,
     isPhone = false,
     isAndroid = false,
     isProIPad = false,
@@ -153,6 +196,7 @@ export function classifyGpuPreset(rawRenderer = '', opts = {}) {
 
   if (/SwiftShader|llvmpipe|Software|Microsoft Basic|WARP/i.test(raw)) return 'lite';
   if (isPhone) return 'lite';
+  if (isIOS && !isProIPad) return 'lite';
   if (isAndroid && !isProIPad) return 'lite';
   if (mts > 0 && mts < 8192) return 'lite';
   if (memGB > 0 && memGB <= 4) return 'lite';
@@ -342,6 +386,13 @@ export function detectHardware() {
   }
 
   const timerQuery = !isSoftware && gl.hasTimerQuery;
+  const envProfile = detectMobileAndConstrained({
+    ua: UA,
+    platform: PLAT,
+    maxTouchPoints: MAX_TOUCH,
+    deviceMemory: memGB,
+  });
+  const forceFullCity = _qs.get('fullcity') === '1';
 
   const gpu = {
     raw: gl.raw || 'unknown',
@@ -361,6 +412,11 @@ export function detectHardware() {
     isIPhone: IS_IPHONE,
     isIPad: IS_IPAD,
     isAndroid: IS_ANDROID,
+    isMobile: envProfile.isMobile,
+    isConstrainedDevice: envProfile.isConstrainedDevice,
+    skipHeavyBakes: envProfile.skipHeavyBakes && !forceFullCity,
+    skipHeavySubsystems: envProfile.skipHeavySubsystems && !forceFullCity,
+    mobileCorridorCapM: forceFullCity ? 0 : envProfile.mobileCorridorCapM,
     isApple: isAppleSilicon || IS_IOS,
     isAppleProMax,
     isSoftware,
@@ -417,6 +473,7 @@ export function applyPresetToConfig(cfg, presetName, dprRaw = 1, opts = {}) {
   const key = normalizeQualityPreset(presetName) || 'balanced';
   const preset = QUALITY_PRESETS[key];
   const { qDpr = 0, noTaa = false, fastMobile = false, maxTexSize = 4096 } = opts;
+  const isMobile = Boolean(opts.isMobile ?? cfg.isMobile);
 
   Object.assign(cfg, preset);
   cfg.quality = key;
@@ -424,15 +481,22 @@ export function applyPresetToConfig(cfg, presetName, dprRaw = 1, opts = {}) {
   if (maxTexSize > 0 && cfg.shadow > maxTexSize) {
     cfg.shadow = maxTexSize;
   }
-  if (fastMobile) {
-    cfg.ao = false;
-    cfg.vol = false;
-    cfg.taa = false;
+  if (fastMobile || isMobile) {
+    if (key === 'lite') {
+      cfg.ao = false;
+      cfg.vol = false;
+      cfg.taa = false;
+    } else if (fastMobile) {
+      cfg.ao = false;
+      cfg.vol = false;
+      cfg.taa = false;
+    }
   }
   if (noTaa) {
     cfg.taa = false;
   }
-  cfg.dprMax = qDpr > 0 ? Math.min(2, qDpr) : preset.dprMax;
+  const presetDprMax = (key === 'lite' && isMobile) ? 1.25 : preset.dprMax;
+  cfg.dprMax = qDpr > 0 ? Math.min(2, qDpr) : presetDprMax;
   cfg.dpr = Math.min(dprRaw || 1, cfg.dprMax);
   return cfg;
 }
@@ -443,13 +507,20 @@ export function createConfig(gpu) {
 
   const qDpr = parseFloat(_qs.get('dpr') || '0');
   const dprRaw = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
-  const isLowRamMobile = gpu.isIOS || gpu.isAndroid;
+  const isMobile = Boolean(gpu.isMobile || gpu.isIOS || gpu.isAndroid);
+  const isConstrainedDevice = Boolean(gpu.isConstrainedDevice ?? (isMobile || (gpu.memGB > 0 && gpu.memGB <= 4)));
+  const isLowRamMobile = isMobile;
   const fastMobile = Boolean(MOBILE && gpu.tier === 0);
 
   const cfg = {
     T3,
     T4,
     fastMobile,
+    isMobile,
+    isConstrainedDevice,
+    skipHeavyBakes: Boolean(gpu.skipHeavyBakes ?? isConstrainedDevice),
+    skipHeavySubsystems: Boolean(gpu.skipHeavySubsystems ?? isMobile),
+    mobileCorridorCapM: gpu.mobileCorridorCapM !== undefined ? gpu.mobileCorridorCapM : (isMobile ? 1400 : 0),
     pitch: Math.atan(1 / Math.SQRT2),
     frustumH: 900,
     zoom: { min: 0.18, max: 36, start: 1.5 },
@@ -461,23 +532,23 @@ export function createConfig(gpu) {
     lodK: T4(0.62, 0.82, 0.94, 1.0),
     atlas: T4(384, 512, 640, 768),
     wind: [0.86, 0.5, 1.0],
-    leaves: T4(24, 34, 42, 48),
-    falling: T4(80, 180, 260, 340),
-    grass: T4(3500, 7500, 11000, 15000),
-    birds: T4(24, 42, 60, 72),
+    leaves: T4(18, 34, 42, 48),
+    falling: T4(40, 180, 260, 340),
+    grass: T4(1800, 7500, 11000, 15000),
+    birds: T4(16, 42, 60, 72),
     traffic: {
-      car: T4(1500, 2300, 3100, 3800),
-      taxi: T4(240, 380, 500, 620),
-      boxvan: T4(140, 220, 300, 360),
-      truck: T4(110, 180, 240, 300),
-      container: T4(70, 115, 155, 195),
-      moto: T4(1850, 2900, 3800, 4600),
-      bus: T4(190, 240, 290, 330),
-      coach: T4(70, 105, 140, 175),
-      bajaj: T4(100, 160, 210, 260),
-      mikro: T4(110, 175, 235, 285),
+      car: T4(560, 2300, 3100, 3800),
+      taxi: T4(90, 380, 500, 620),
+      boxvan: T4(55, 220, 300, 360),
+      truck: T4(45, 180, 240, 300),
+      container: T4(25, 115, 155, 195),
+      moto: T4(680, 2900, 3800, 4600),
+      bus: T4(80, 240, 290, 330),
+      coach: T4(25, 105, 140, 175),
+      bajaj: T4(40, 160, 210, 260),
+      mikro: T4(45, 175, 235, 285),
     },
-    peds: T4(700, 1400, 2100, 2700),
+    peds: T4(280, 1400, 2100, 2700),
     cam: { smooth: 7.5 },
     tilt: { band: 0.145, maxPx: 17 },
     fpsCap: gpu.isSoftware ? 30 : 60,
@@ -487,6 +558,7 @@ export function createConfig(gpu) {
     qDpr,
     noTaa: _qs.has('notaa'),
     fastMobile,
+    isMobile,
     maxTexSize: gpu.mts || 4096,
   });
 }

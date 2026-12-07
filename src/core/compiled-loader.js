@@ -84,8 +84,9 @@ export function createTileDecodePool(size = 2) {
   return { decode, dispose, get workerCount() { return workers.length; } };
 }
 
-export async function loadPrebakedAssets(baseUrl = './', pool = null) {
+export async function loadPrebakedAssets(baseUrl = './', pool = null, opts = {}) {
   if (isSyntheticDataMode()) return null;
+  const skipHeavyBakes = Boolean(opts?.skipHeavyBakes);
   const base = baseUrl.replace(/\/?$/, '/');
   try {
     const manRes = await fetch(`${base}compiled/manifest.json`);
@@ -96,19 +97,17 @@ export async function loadPrebakedAssets(baseUrl = './', pool = null) {
     const decodeRaw = (url) => pool ? pool.decode(url, 'raw') : fetchGunzipArrayBuffer(url);
     const decodeJkbk = (url) => pool ? pool.decode(url, 'jkbk') : fetchGunzipArrayBuffer(url).then(b => decodeJKBK(b).entries);
 
-    const tasks = [
-      decodeRaw(`${base}compiled/pbr-bakes.bin.gz`),
-      decodeRaw(`${base}compiled/wind-8dir.bin.gz`),
-    ];
     const hasCityBakes = manifest.version >= 2 && !!manifest.cityBakes;
-    if (hasCityBakes) tasks.push(decodeJkbk(`${base}compiled/core-bakes.bin.gz`));
-
-    const [pbrBuf, windBuf, coreBakes] = await Promise.all(tasks);
-    const surfHeightPromise = hasCityBakes
+    const [pbrBuf, windBuf, coreBakes] = await Promise.all([
+      decodeRaw(`${base}compiled/pbr-bakes.bin.gz`),
+      skipHeavyBakes ? Promise.resolve(null) : decodeRaw(`${base}compiled/wind-8dir.bin.gz`),
+      hasCityBakes ? decodeJkbk(`${base}compiled/core-bakes.bin.gz`) : Promise.resolve(null),
+    ]);
+    const surfHeightPromise = (hasCityBakes && !skipHeavyBakes)
       ? decodeJkbk(`${base}compiled/surf-height.bin.gz`).catch(() => null)
       : Promise.resolve(null);
     const pbrBytes = new Uint8Array(pbrBuf);
-    const windBytes = new Uint8Array(windBuf);
+    const windBytes = windBuf ? new Uint8Array(windBuf) : null;
 
     const wallLen = 512 * 512 * 4;
     const tileLen = 256 * 256 * 4;
@@ -120,18 +119,19 @@ export async function loadPrebakedAssets(baseUrl = './', pool = null) {
     return {
       manifest,
       base,
+      skippedHeavyBakes: skipHeavyBakes,
       pbr: {
         wall: pbrBytes.subarray(0, wallLen),
         tile: pbrBytes.subarray(wallLen, wallLen + tileLen),
         water: pbrBytes.subarray(wallLen + tileLen, wallLen + tileLen + waterLen),
       },
-      wind: {
+      wind: windBytes ? {
         bytes: windBytes,
         gw: manifest.wind.gw,
         gh: manifest.wind.gh,
         nd: manifest.wind.nd,
         scale: manifest.wind.scale || 1.75,
-      },
+      } : null,
       cityBakes: coreBakes || null,
       surfHeightPromise,
     };
