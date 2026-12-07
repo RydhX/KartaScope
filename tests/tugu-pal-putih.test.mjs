@@ -8,7 +8,7 @@ import {
   disposeAllDistricts,
   disposeDistrict,
   getDistrictBuildingExclusions,
-  loadStage0Districts,
+  loadDistrict,
 } from '../src/world/districts/registry.js';
 import {
   TUGU_LANDMARK_ID,
@@ -102,9 +102,8 @@ test('Tugu Pal Putih grounds to terrain, stays lean, suppresses overlapping OSM 
   const groundY = 2.35;
   const ctx = makeMockCtx(groundY);
 
-  const loaded = await loadStage0Districts(ctx);
-  assert.equal(loaded.length, 1);
-  const handle = loaded[0];
+  const handle = await loadDistrict(TUGU_LANDMARK_ID, ctx);
+  assert.ok(handle, 'loadDistrict(tugu-pal-putih) must return a valid handle');
 
   assert.equal(handle.id, TUGU_LANDMARK_ID);
   const expectedGroundY = ctx.getGroundY(TUGU_OFFSET_X, TUGU_OFFSET_Z);

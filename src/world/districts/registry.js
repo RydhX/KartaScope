@@ -6,6 +6,12 @@
  *   via dynamic `import()` so initial boot stays fast and code-split.
  */
 
+import { toXZ } from '../../config/city-config.js';
+
+const [UGM_BALAIRUNG_X, UGM_BALAIRUNG_Z] = toXZ(110.377892, -7.770136);
+const [UGM_PANCASILA_X, UGM_PANCASILA_Z] = toXZ(110.377662, -7.770940);
+const [UGM_BUNDARAN_X, UGM_BUNDARAN_Z] = toXZ(110.376070, -7.775999);
+
 export const DISTRICT_MANIFEST = Object.freeze([
   Object.freeze({
     id: 'tugu-pal-putih',
@@ -16,11 +22,21 @@ export const DISTRICT_MANIFEST = Object.freeze([
       Object.freeze({ x: 7.98, z: 0.85, r: 12 }),
     ]),
   }),
+  Object.freeze({
+    id: 'ugm-campus',
+    stage: 0,
+    enabled: true,
+    loader: () => import('../landmarks/ugm-campus.js'),
+    buildingExclusions: Object.freeze([
+      Object.freeze({ x: UGM_BALAIRUNG_X, z: UGM_BALAIRUNG_Z, r: 54 }),
+      Object.freeze({ x: UGM_PANCASILA_X, z: UGM_PANCASILA_Z, r: 18 }),
+      Object.freeze({ x: UGM_BUNDARAN_X, z: UGM_BUNDARAN_Z, r: 20 }),
+    ]),
+  }),
   // Future Yogyakarta districts (enable & provide dynamic loader when implemented):
   // { id: 'malioboro', stage: 1, enabled: false, loader: () => import('./malioboro.js') },
   // { id: 'kraton-titik-nol', stage: 1, enabled: false, loader: () => import('./kraton-titik-nol.js') },
   // { id: 'kali-code', stage: 1, enabled: false, loader: () => import('./kali-code.js') },
-  // { id: 'ugm-bulaksumur', stage: 1, enabled: false, loader: () => import('./ugm-bulaksumur.js') },
 ]);
 
 const _loadedDistricts = new Map();
