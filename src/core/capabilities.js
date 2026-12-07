@@ -10,14 +10,17 @@ import { CITY_CONFIG } from '../config/city-config.js';
  * - Async non-blocking WebGPU (navigator.gpu) adapter probe (shader-f16, vendor, architecture, limits)
  */
 
-const UA = navigator.userAgent || '';
-const PLAT = navigator.platform || '';
-const IS_IOS = /iPhone|iPad|iPod/i.test(UA) || (PLAT === 'MacIntel' && navigator.maxTouchPoints > 1);
-const IS_IPAD = /iPad/i.test(UA) || (PLAT === 'MacIntel' && navigator.maxTouchPoints > 1);
+const UA = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
+const PLAT = typeof navigator !== 'undefined' ? (navigator.platform || '') : '';
+const MAX_TOUCH = typeof navigator !== 'undefined' ? (navigator.maxTouchPoints || 0) : 0;
+const IS_IOS = /iPhone|iPad|iPod/i.test(UA) || (PLAT === 'MacIntel' && MAX_TOUCH > 1);
+const IS_IPAD = /iPad/i.test(UA) || (PLAT === 'MacIntel' && MAX_TOUCH > 1);
 const IS_IPHONE = /iPhone|iPod/i.test(UA);
 const IS_ANDROID = /Android/i.test(UA);
 const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches;
-const SMALL_SCREEN = Math.min(window.screen?.width || innerWidth, window.screen?.height || innerHeight) < 600;
+const _SCR_W = typeof window !== 'undefined' ? (window.screen?.width || window.innerWidth || 1280) : 1280;
+const _SCR_H = typeof window !== 'undefined' ? (window.screen?.height || window.innerHeight || 720) : 720;
+const SMALL_SCREEN = Math.min(_SCR_W, _SCR_H) < 600;
 
 export const IS_PHONE = IS_IPHONE || (IS_ANDROID && SMALL_SCREEN) || (COARSE && SMALL_SCREEN);
 export const IS_TABLET = IS_IPAD || (IS_ANDROID && !SMALL_SCREEN);
@@ -25,7 +28,148 @@ export const MOBILE = IS_PHONE; // Touch phone form factor (iPad Pro M-series is
 export const TOUCH_DEVICE = COARSE || IS_IOS || IS_ANDROID;
 export const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion:reduce)').matches;
 
-const _qs = new URLSearchParams(location.search);
+const _qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams('');
+
+export const QUALITY_ORDER = ['lite', 'balanced', 'ultra'];
+
+export const QUALITY_PRESETS = Object.freeze({
+  lite: Object.freeze({
+    tier: 0,
+    label: 'Lite',
+    directRender: true,
+    shadows: false,
+    dprMax: 1.0,
+    shadow: 0,
+    cityShadow: 0,
+    dynShadow: 0,
+    dynEvery: 8,
+    shadowThrottleMs: 220,
+    ao: false,
+    gtaoSamples: 0,
+    gtaoPdSamples: 3,
+    sscs: false,
+    vol: false,
+    volN: 0,
+    volScale: 0.25,
+    clouds: false,
+    cloudScale: 0.25,
+    cloudSteps: 16,
+    cloudMaxPerPx: 1,
+    cloudShadowSteps: 1,
+    cirrusLayers: 0,
+    cirrusScale: 0.20,
+    taa: false,
+    msaa: 0,
+    bloom: false,
+    bloomMips: 0,
+    bokeh: false,
+    bokehFast: true,
+  }),
+  balanced: Object.freeze({
+    tier: 1,
+    label: 'Bal',
+    directRender: false,
+    shadows: true,
+    dprMax: 1.25,
+    shadow: 1536,
+    cityShadow: 1024,
+    dynShadow: 512,
+    dynEvery: 4,
+    shadowThrottleMs: 120,
+    ao: true,
+    gtaoSamples: 4,
+    gtaoPdSamples: 3,
+    sscs: true,
+    vol: true,
+    volN: 8,
+    volScale: 0.30,
+    clouds: true,
+    cloudScale: 0.33,
+    cloudSteps: 24,
+    cloudMaxPerPx: 2,
+    cloudShadowSteps: 1,
+    cirrusLayers: 1,
+    cirrusScale: 0.25,
+    taa: true,
+    msaa: 0,
+    bloom: true,
+    bloomMips: 3,
+    bokeh: true,
+    bokehFast: true,
+  }),
+  ultra: Object.freeze({
+    tier: 2,
+    label: 'Ultra',
+    directRender: false,
+    shadows: true,
+    dprMax: 1.5,
+    shadow: 3072,
+    cityShadow: 2048,
+    dynShadow: 1024,
+    dynEvery: 3,
+    shadowThrottleMs: 85,
+    ao: true,
+    gtaoSamples: 6,
+    gtaoPdSamples: 6,
+    sscs: true,
+    vol: true,
+    volN: 12,
+    volScale: 0.38,
+    clouds: true,
+    cloudScale: 0.46,
+    cloudSteps: 36,
+    cloudMaxPerPx: 2,
+    cloudShadowSteps: 2,
+    cirrusLayers: 2,
+    cirrusScale: 0.33,
+    taa: true,
+    msaa: 0,
+    bloom: true,
+    bloomMips: 4,
+    bokeh: true,
+    bokehFast: false,
+  }),
+});
+
+export function normalizeQualityPreset(name) {
+  if (name === null || name === undefined) return null;
+  const s = String(name).trim().toLowerCase();
+  if (s === 'lite' || s === '0' || s === 'low') return 'lite';
+  if (s === 'bal' || s === 'balanced' || s === '1' || s === 'med' || s === 'medium') return 'balanced';
+  if (s === 'ultra' || s === '2' || s === 'high') return 'ultra';
+  return null;
+}
+
+export function classifyGpuPreset(rawRenderer = '', opts = {}) {
+  const raw = String(rawRenderer || '');
+  const {
+    isPhone = false,
+    isAndroid = false,
+    isProIPad = false,
+    isAppleProMax = false,
+    mts = 8192,
+    memGB = 0,
+  } = opts;
+
+  if (/SwiftShader|llvmpipe|Software|Microsoft Basic|WARP/i.test(raw)) return 'lite';
+  if (isPhone) return 'lite';
+  if (isAndroid && !isProIPad) return 'lite';
+  if (mts > 0 && mts < 8192) return 'lite';
+  if (memGB > 0 && memGB <= 4) return 'lite';
+
+  const isIntelArcDiscrete = /Intel.*Arc.*\b[AB]\d{3}\b/i.test(raw);
+  if (isIntelArcDiscrete) return 'balanced';
+
+  const isHighDiscrete = /RTX\s*(30[7-9]0|40[6-9]0|50\d\d)|RX\s*(6[89]00|7[7-9]00|90\d\d)|Radeon Pro (5[5-9]|W6|Vega)/i.test(raw);
+  if (isAppleProMax || isHighDiscrete) return 'ultra';
+
+  const isDiscreteRadeon = /RX\s*\d|Radeon Pro|Radeon VII/i.test(raw);
+  const isIntegratedIntel = /Intel|UHD|HD Graphics|Iris/i.test(raw);
+  const isIntegratedAmd = !isDiscreteRadeon && /Radeon\s*\(TM\)\s*Graphics|Radeon\s*Vega\s*\d+|Radeon\s*R[2-7]\b|Radeon\s*\d{3}M\b/i.test(raw);
+  if (isIntegratedIntel || isIntegratedAmd) return 'lite';
+
+  return 'balanced';
+}
 
 function probeWebGL2() {
   let raw = '';
@@ -85,9 +229,9 @@ function probeWebGL2() {
 
 export function detectHardware() {
   const gl = probeWebGL2();
-  const cores = navigator.hardwareConcurrency || 8;
-  const memGB = navigator.deviceMemory || 0;
-  const dprRaw = window.devicePixelRatio || 1;
+  const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 8) : 8;
+  const memGB = typeof navigator !== 'undefined' ? (navigator.deviceMemory || 0) : 0;
+  const dprRaw = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
   const isMac = /Mac/i.test(PLAT) && !IS_IOS;
 
   const isSoftware = /SwiftShader|llvmpipe|Software|Microsoft Basic|WARP/i.test(gl.raw);
@@ -105,7 +249,7 @@ export function detectHardware() {
   const isIntegrated = !isIntelArc && /Intel|UHD|Iris|Radeon\(TM\) Graphics|Vega \d+ Graphics/i.test(gl.raw);
 
   // Mobile flagship GPU classification (iPhone 13-16+ incl. Display Zoom 693pt, iPad Pro M-series, Pixel 8/9 Tensor Mali-G715, Dimensity 9200/9300/9400 Immortalis, SD 8 Gen 1/2/3/8s/Elite Adreno 730+, Xclipse)
-  const screenLong = Math.max(window.screen?.width || innerWidth, window.screen?.height || innerHeight);
+  const screenLong = Math.max(_SCR_W, _SCR_H);
   const isModernIPhone = IS_IPHONE && dprRaw >= 3 && screenLong >= 693 && gl.mts >= 8192;
   const isProIPad = IS_IPAD && gl.mts >= 16384 && (cores >= 8 || screenLong >= 1180); // iPad Pro M1-M4 / Air M2+
   const isAndroidFlagship = IS_ANDROID && /(?:Adreno(?:\s*\(TM\))?\s*(?:7[3-9]\d|8\d\d)|(?:Mali|Immortalis)-G(?:715|720|9\d\d)|Xclipse\s*9[4-9]\d)/i.test(gl.raw);
@@ -172,6 +316,31 @@ export function detectHardware() {
     tier = Number(qTier);
   }
 
+  const defaultQuality = classifyGpuPreset(gl.raw, {
+    isMac,
+    isIOS: IS_IOS,
+    isPhone: IS_PHONE,
+    isIPad: IS_IPAD,
+    isAndroid: IS_ANDROID,
+    isProIPad,
+    isAppleSilicon,
+    isAppleProMax,
+    mts: gl.mts,
+    memGB,
+  });
+
+  let savedQuality = null;
+  try {
+    savedQuality = normalizeQualityPreset(localStorage.getItem('kartascope.quality'));
+  } catch (_) {
+    savedQuality = null;
+  }
+  const qQuality = normalizeQualityPreset(_qs.get('quality') ?? _qs.get('q'));
+  const quality = qQuality || savedQuality || defaultQuality;
+  if (defaultQuality === 'lite' && isIntegrated) {
+    tier = Math.min(tier, 0);
+  }
+
   const timerQuery = !isSoftware && gl.hasTimerQuery;
 
   const gpu = {
@@ -200,6 +369,8 @@ export function detectHardware() {
     cap: capTier,
     profile,
     storeKey,
+    defaultQuality,
+    quality,
     webgpu: {
       supported: typeof navigator !== 'undefined' && 'gpu' in navigator,
       probed: false,
@@ -242,24 +413,40 @@ export async function probeWebGPU(gpu) {
   return gpu.webgpu;
 }
 
+export function applyPresetToConfig(cfg, presetName, dprRaw = 1, opts = {}) {
+  const key = normalizeQualityPreset(presetName) || 'balanced';
+  const preset = QUALITY_PRESETS[key];
+  const { qDpr = 0, noTaa = false, fastMobile = false, maxTexSize = 4096 } = opts;
+
+  Object.assign(cfg, preset);
+  cfg.quality = key;
+  cfg.qualityTier = preset.tier;
+  if (maxTexSize > 0 && cfg.shadow > maxTexSize) {
+    cfg.shadow = maxTexSize;
+  }
+  if (fastMobile) {
+    cfg.ao = false;
+    cfg.vol = false;
+    cfg.taa = false;
+  }
+  if (noTaa) {
+    cfg.taa = false;
+  }
+  cfg.dprMax = qDpr > 0 ? Math.min(2, qDpr) : preset.dprMax;
+  cfg.dpr = Math.min(dprRaw || 1, cfg.dprMax);
+  return cfg;
+}
+
 export function createConfig(gpu) {
   const T3 = (a, b, c) => (gpu.tier <= 0 ? a : gpu.tier === 1 ? b : c);
   const T4 = (a, b, c, d) => [a, b, c, d][gpu.tier];
 
-  // Balanced Retina DPR cap: crisp with TAA + CAS sharpen while slashing 25-35% fillrate & thermal load on Apple Silicon / laptops
-  const dprCap = gpu.isIPhone
-    ? (gpu.tier >= 1 ? 1.25 : 1.00)
-    : gpu.isAndroid
-      ? (gpu.tier >= 1 ? 1.20 : 1.00)
-      : T4(1.00, 1.15, 1.30, 1.40);
-
   const qDpr = parseFloat(_qs.get('dpr') || '0');
-  const dprMax = qDpr > 0 ? Math.min(2, qDpr) : dprCap;
-
+  const dprRaw = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
   const isLowRamMobile = gpu.isIOS || gpu.isAndroid;
   const fastMobile = Boolean(MOBILE && gpu.tier === 0);
 
-  return {
+  const cfg = {
     T3,
     T4,
     fastMobile,
@@ -269,25 +456,6 @@ export function createConfig(gpu) {
     start: [CITY_CONFIG.origin.lon, CITY_CONFIG.origin.lat],
     yaw: Math.PI / 4,
     hour: 7 + 41 / 60,
-    shadow: T4(1536, 2048, 2048, 3072),
-    dynShadow: T4(512, 512, 768, 1024),
-    cityShadow: T4(1024, 1536, 2048, 2048),
-    dynEvery: T4(4, 3, 3, 3),
-    taa: !fastMobile && !_qs.has('notaa'),
-    msaa: fastMobile ? 2 : (_qs.has('notaa') ? T4(0, 2, 2, 2) : 0),
-    bloomMips: T4(3, 3, 4, 4),
-    gtaoSamples: T4(0, 4, 5, 6),
-    dprMax,
-    dpr: Math.min(window.devicePixelRatio || 1, dprMax),
-    ao: fastMobile ? false : (gpu.tier >= 1 && !gpu.isSoftware),
-    vol: fastMobile ? false : !gpu.isSoftware,
-    volN: T4(6, 8, 10, 12),
-    volScale: T4(0.25, 0.30, 0.34, 0.38),
-    cloudScale: T4(0.32, 0.40, 0.42, 0.46),
-    cloudSteps: T4(24, 28, 32, 36),
-    cloudMaxPerPx: T4(2, 2, 2, 2),
-    cloudShadowSteps: T4(1, 1, 1, 2),
-    cirrusLayers: T4(1, 1, 1, 2),
     surfCell: (isLowRamMobile && gpu.tier <= 1) ? 4 : 2,
     bakeMaxRes: isLowRamMobile ? 1024 : T4(1024, 1536, 2048, 2048),
     lodK: T4(0.62, 0.82, 0.94, 1.0),
@@ -314,4 +482,11 @@ export function createConfig(gpu) {
     tilt: { band: 0.145, maxPx: 17 },
     fpsCap: gpu.isSoftware ? 30 : 60,
   };
+
+  return applyPresetToConfig(cfg, gpu.quality || 'balanced', dprRaw, {
+    qDpr,
+    noTaa: _qs.has('notaa'),
+    fastMobile,
+    maxTexSize: gpu.mts || 4096,
+  });
 }

@@ -83,6 +83,14 @@ html:not(.css-ok) #loader *{transition:none!important;animation:none!important}
       <span id="celLbl">Realism</span>
     </button>
   </div>
+  <div class="row qual-row">
+    <div class="seg" id="qual" role="group" aria-label="Kualitas grafis"><span class="pill"></span>
+      <button aria-pressed="false" data-v="0" data-q="lite" aria-label="Kualitas Lite" title="Lite: DPR ≤ 1.0, tanpa SSAO/Bloom/Awan Volumetrik (optimal untuk GPU terintegrasi / Intel UHD)"><span>Lite</span></button>
+      <button aria-pressed="true" data-v="1" data-q="balanced" aria-label="Kualitas Balanced" title="Balanced: DPR ≤ 1.25, post-processing setengah resolusi"><span>Bal</span></button>
+      <button aria-pressed="false" data-v="2" data-q="ultra" aria-label="Kualitas Ultra" title="Ultra: DPR ≤ 1.5, bayangan & post-processing penuh"><span>Ultra</span></button>
+    </div>
+    <div id="fpsWrap" class="fps-pill mono" title="Live FPS & info GPU"><b id="fps">--</b><span>FPS</span></div>
+  </div>
   <div class="row rail">
     <div class="grp">
       <button class="ib" id="rl" aria-label="Putar kiri" title="Putar kiri (Q)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a5 5 0 1 1 1.5 4"/><path d="M3 3v4h4"/></svg></button>

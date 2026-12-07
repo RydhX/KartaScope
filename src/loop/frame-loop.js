@@ -263,7 +263,8 @@ function tickBody(rafNow) {
     const vk = Math.max(day * Math.max(goldenK, 0.14 * THREE.MathUtils.smoothstep(sunY, -0.015, 0.06) * middayFade), U.uNight.value * 0.44) * (1 - ENV.rainT * 0.30) * (1 - U.uCel.value);
     AQ.volK += ((CFG.vol && !/novol/.test(location.search) ? 1 : 0) - AQ.volK) * (1 - Math.exp(-dt * 5)); if (AQ.volK < 0.005) AQ.volK = 0;
     /* VolumetricPass TETAP aktif selama ada hujan/badai (bahkan di siang bolong!) agar 3D rain mist, road spray, & volumetric lamp halos menyala! */
-    U.uVolOn.value = !fullCel && U.uHeightTex.value && (Math.max(vk, rainVol * 0.45) * AQ.volK > 0.02) ? 1 : 0;
+    volPass.enabled = Boolean(CFG.vol && !CFG.fastMobile);
+    U.uVolOn.value = !fullCel && CFG.vol && U.uHeightTex.value && (Math.max(vk, rainVol * 0.45) * AQ.volK > 0.02) ? 1 : 0;
     if (U.uSmogTex.value) U.uSmogP.value.w = GPU.tier >= 2 && U.uVolOn.value > 0.5 && AQ.lvl < 3 ? 2 : 1; /* [SMOG v2] stabil di AQ L0..L2 */
     U.uShadowBlend.value = 0;
     if (U.uVolOn.value) { U.uVolDir.value.copy(U.uCamBack.value).negate();
@@ -472,13 +473,13 @@ function tickBody(rafNow) {
   else if (bgS === 3) { ctx.stepBirds?.(bgStepDt, t); }
   else if (bgS === 4) { ctx.stepFlags?.(t, bgStepDt); }
   else { stepWind(bgStepDt, t); ctx.updateSignals?.(); }
-  U.uHazeT.value = t * 0.02; stepSnake(dt, t);
+  U.uHazeT.value = t * 0.02; if (CFG.quality !== 'lite') stepSnake(dt, t);
   if (BEACON.m) { const n = U.uNight.value, on = (t % 1.2) < 0.18; BEACON.m.visible = n > 0.3 || ENV.rainT > 0.5; BEACON.m.material.color.setRGB(on ? 1 : 0.25, on ? 0.16 : 0.03, on ? 0.1 : 0.02).multiplyScalar(on ? 3 : 1); }
   /* [STYLE 02 GOLDEN DECK + CUMULONIMBUS STORM + WIND-COUPLED DRIFT/SHEAR + METEOROLOGICAL EVAPORATION]:
      - Laju & shear awan terhubung ke angin diurnal Jakarta (U.uWind.z) × CLOUD_P.windSpeed lewat kurva kompresi non-linear
        (tenang ~0.7 m/s di subuh -> angin laut ~1.8 m/s siang -> mantap ~3.0 m/s saat hujan/badai; noise internal tetap terkendali!)
      - Siklus hidup penuh: condensing -> mature -> dissipating (density menipis + erosi tepi) -> respawn upwind tanpa pop! */
-  { const P = CLOUD_P, W = U.uWind.value;
+  if (CFG.clouds) { const P = CLOUD_P, W = U.uWind.value;
     const baseAn = P.windDir == null ? (Math.atan2(W.y, W.x) + 0.12) : THREE.MathUtils.degToRad(P.windDir);
     const wCos = Math.cos(baseAn), wSin = Math.sin(baseAn);
     const rawSpd = Number.isFinite(P.windSpeed) ? P.windSpeed : 0.24;
@@ -781,7 +782,7 @@ function tickBody(rafNow) {
   }
   /* Tetap 100% solid di 500 m, 200 m, DAN 100 m zoom (hanya memudar halus saat masuk street-level <= 50 m!) */
   cloudU.uOpacity.value = 1 - THREE.MathUtils.smoothstep(z, 1.65, 2.75);
-  { const A = cloudVeilU.uVeilAdv.value, dtV = Math.min(0.1, dt || 0), P = CLOUD_P;
+  if (CFG.clouds) { const A = cloudVeilU.uVeilAdv.value, dtV = Math.min(0.1, dt || 0), P = CLOUD_P;
     const cSpd = Math.max(0.05, P.cirrusSpeed ?? 1.0);
     /* Cirrus ikut akselerasi halus dari angin diurnal (0.78x subuh tenang -> 1.65x siang/badai!) */
     const cirWindK = 0.72 + Math.min(1.05, (cloudU.uClWindV.value.z || 0.24) * 0.82);
@@ -799,7 +800,7 @@ function tickBody(rafNow) {
   U.uRainC.value.set(CAM.cur.x, 0, CAM.cur.z); const vh = viewH(z), rSpan = Math.max(vh * 2.2, vh * (vpW / vpH) * 1.45); U.uRainBox.value.set(rSpan, Math.max(140, vh * 0.38), rSpan);
   rainMat.uniforms.uLen.value = THREE.MathUtils.clamp(vh / 42, 6, 36); rainMat.uniforms.uPx.value = vh / vpH * THREE.MathUtils.lerp(1, 0.45, pProj);
   /* [INTERAKTIF POINTER MODE PART / CARVE — ONLY ON ACTIVE PRESS/CLICK (eliminates passive hover sunlight spotlight & 6x cloud GPU spike!)] */
-  { const P = CLOUD_P;
+  if (CFG.clouds) { const P = CLOUD_P;
     CL_PTR.down = ptrs.size > 0 && ctx.state.dragMoved <= 4;
     CL_PTR.clickPulse = Math.max(0, (CL_PTR.clickPulse || 0) - dt * 1.55);
     const active = cloudMesh.visible && MOUSE.in && MOUSE.x >= 0 && P.pointerMode !== 'off' && (CL_PTR.down || CL_PTR.clickPulse > 0.01);
@@ -836,6 +837,9 @@ function tickBody(rafNow) {
     U.uClPtr.value.set(CL_PTR.p.x, CL_PTR.p.y, CL_PTR.p.z, CL_PTR.w);
     /* Radius carve di ruang dunia untuk cloudShade & godrays (tersinkron ramping dengan pointerSize 4.5!) */
     U.uClPtrRad.value = (0.80 + P.pointerSize * 0.60 * CL_PTR.w) * 7.6;
+  } else {
+    CL_PTR.w = 0;
+    U.uClPtr.value.w = 0;
   }
 
   // sapuan angin kursor (pohon, rumput, air, pita angin pendek)
@@ -860,9 +864,9 @@ function tickBody(rafNow) {
     if (ctx.pedMesh) ctx.pedMesh.visible = !inCel && z > 0.88;
     const tMs = ctx.TRAIN_MESHES || ctx.TRAINS?.meshes || [];
     for (let i = 0; i < tMs.length; i++) tMs[i].visible = !inCel && tMs[i].count > 0;
-    cloudMesh.visible = !inCel && cloudU.uOpacity.value > 0.004;
-    cloudVeilMesh.visible = !inCel && cloudVeilU.uVeilK.value > 0.02;
-    cloudOvlPass.enabled = cloudMesh.visible || cloudVeilMesh.visible || contrailMesh.visible || rain.visible || boltMesh.visible || flashBeam.visible;
+    cloudMesh.visible = !inCel && Boolean(CFG.clouds) && cloudU.uOpacity.value > 0.004;
+    cloudVeilMesh.visible = !inCel && Boolean(CFG.clouds) && cloudVeilU.uVeilK.value > 0.02;
+    cloudOvlPass.enabled = Boolean(CFG.clouds) && (cloudMesh.visible || cloudVeilMesh.visible || contrailMesh.visible || rain.visible || boltMesh.visible || flashBeam.visible);
     if (ctx.steamMesh) ctx.steamMesh.visible = !inCel && U.uSteam.value > 0.015;
     const wbArchSt = worldBArch.update({ active: inCel, z, camX: CAM.cur.x, camZ: CAM.cur.z });
     const wbCelSt = celWorldGeo.update({ active: inCel, dt, t, z, camX: CAM.cur.x, camZ: CAM.cur.z, camYaw: CAM.cur.yaw });
@@ -891,17 +895,22 @@ function tickBody(rafNow) {
     const _pumped = ctx.tileStream.pump(CAM.cur.x, CAM.cur.z, _pumpBudget);
     if (_pumped > 0) ctx.shadowRegistry?.syncNewRealBldg?.();
   }
-  fitShadow(L);
-  renderCityShadow(L, !!SH.needStatic);
-  shadowFrame();
-  renderSunShadow();
-  { const SL = SH.A || sun;
-    if (SL.shadow.map && (SH.refreshed || !U.uShadowTex.value)) {
-      SL.updateMatrixWorld(); SL.target.updateMatrixWorld(); SL.shadow.updateMatrices(SL);
-      U.uShadowTex.value = SL.shadow.map.texture; U.uShadowMat.value.copy(SL.shadow.matrix);
-      U.uShadowTexel.value = 1 / Math.max(1024, CFG.shadow);
-      U.uShadowNrmBias.value = Math.min(1.1, Math.max(0.18, (SH.SA / Math.max(1024, CFG.shadow)) * 0.75));
-    } }
+  if (CFG.shadows) {
+    fitShadow(L);
+    renderCityShadow(L, !!SH.needStatic);
+    shadowFrame();
+    renderSunShadow();
+    { const SL = SH.A || sun;
+      if (SL.shadow.map && (SH.refreshed || !U.uShadowTex.value)) {
+        SL.updateMatrixWorld(); SL.target.updateMatrixWorld(); SL.shadow.updateMatrices(SL);
+        U.uShadowTex.value = SL.shadow.map.texture; U.uShadowMat.value.copy(SL.shadow.matrix);
+        U.uShadowTexel.value = 1 / Math.max(1024, CFG.shadow);
+        U.uShadowNrmBias.value = Math.min(1.1, Math.max(0.18, (SH.SA / Math.max(1024, CFG.shadow)) * 0.75));
+      } }
+  } else {
+    U.uCityOn.value = 0;
+    U.uDynOn.value = 0;
+  }
   pm('shadowfit');
   // [INTERACTIVE TILT-SHIFT v17 — RESTORED FULL f1fbb85 OPTICS + LIVE HOVER & 3D CLICK-TO-FOCUS!]
   focus.clickPulse = Math.max(0, (focus.clickPulse || 0) - dt * 1.8);
@@ -961,7 +970,7 @@ function tickBody(rafNow) {
   }
   pm('labels/hud/mini');
   /* TAA aktif kontinu di ortho & perspektif: simpan projectionMatrix BERSIH (tanpa Halton jitter) untuk post-TAA CloudOverlayPass agar awan 100% anteng & nol goyang! */
-  { const useT = JIT.on && !CFG.fastMobile; taa.enabled = useT;
+  { const useT = JIT.on && Boolean(CFG.taa) && !CFG.fastMobile; taa.enabled = useT;
     JIT.projClean.copy(ctx.state.cam.projectionMatrix);
     JIT.invProjClean.copy(ctx.state.cam.projectionMatrixInverse);
     if (useT) { ctx.state.cam.updateMatrixWorld(); JIT.vp.multiplyMatrices(ctx.state.cam.projectionMatrix, ctx.state.cam.matrixWorldInverse);
@@ -986,7 +995,7 @@ function tickBody(rafNow) {
   if (!ctx.state.__warming) __liveF++;
   {
     const gtaoActive = Boolean(gtao && CFG.ao && !CFG.fastMobile && U.uCel.value < 0.99 && AQ.aoK * (1 - U.uCel.value) > 0.005);
-    const sscsDetail = AQ.lvl < 2 && GPU.tier > 0 && U.uCel.value < 0.99 && !CFG.fastMobile && z >= 1.12 && (ctx.state.__warming || __liveF > 3);
+    const sscsDetail = Boolean(CFG.sscs) && AQ.lvl < 2 && GPU.tier > 0 && U.uCel.value < 0.99 && !CFG.fastMobile && z >= 1.12 && (ctx.state.__warming || __liveF > 3);
     sscsPass.enabled = sscsDetail || gtaoActive;
     if (CEL_PASS) CEL_PASS.enabled = CEL.cur > 0.002 || CEL.wipe > 0.001;
     if (sscsPass.enabled) {
@@ -1018,22 +1027,35 @@ function tickBody(rafNow) {
     }
   }
   pm('taa');
-  renderDynShadow();
+  if (CFG.shadows) renderDynShadow();
   pm('dynsh');
+  const _useDirect = Boolean(CFG.directRender && CEL.cur <= 0.002 && CEL.wipe <= 0.001);
   const _gpuTimed = !ctx.state.__warming && !PROF && gpuTimerBegin?.('post');
   const _archDbg = ctx.state._archDebugMat || null;
   if (_archDbg) scene.overrideMaterial = _archDbg;
   try {
-    composer.render();
+    if (_useDirect) {
+      renderer.setRenderTarget(null);
+      renderer.autoClear = true;
+      renderer.setClearColor(0x141612, 1);
+      renderer.render(scene, ctx.state.cam);
+      if (ctx.renderPass) {
+        ctx.renderPass.lastCalls = renderer.info.render.calls;
+        ctx.renderPass.lastTris = renderer.info.render.triangles;
+      }
+    } else {
+      if (composer._width <= 4 || composer._height <= 4) composer.setSize(vpW, vpH);
+      composer.render();
+    }
   } finally {
     if (_archDbg) scene.overrideMaterial = null;
     if (_gpuTimed) gpuTimerEnd?.();
-    shadowFrameEnd();
+    if (CFG.shadows) shadowFrameEnd();
   }
   if (BENCH.cap) BENCH.cap(); pm('composer');
   const _workMs = performance.now() - _tWork0;
   if (_workSamples.length < 32) _workSamples.push(_workMs);
-  stepAQ(_workMs); ctx.state.fpsAcc += dt; ctx.state.fpsN++; if (ctx.state.fpsAcc > 0.5) { const _curFps = Math.round(1000 / (AQ.real || 16.7)); if ($('#fps')) $('#fps').textContent = _curFps; /* fps nyata dari performance.now; dt simulasi di-clamp */ if ($('#sv')) $('#sv').textContent = nv.toLocaleString('id-ID'); document.documentElement.dataset.perf = JSON.stringify({ fps: _curFps, frameMs: +(AQ.real || 16.7).toFixed(1), cpuMs: +AQ.cpuMs.toFixed(1), gpuMs: +AQ.gpuMs.toFixed(1), shadowMs: +AQ.shadowGpuMs.toFixed(1), postMs: +AQ.postGpuMs.toFixed(1), aqLvl: AQ.lvl, cpuLvl: AQ.cpuLvl, dpr: CFG.dpr, calls: ctx.renderPass?.lastCalls ?? renderer.info.render.calls, tris: ctx.renderPass?.lastTris ?? renderer.info.render.triangles, tex: renderer.info.memory.textures, veh: nv, stage1Trees: window.__stage1TreesFlushed || null, hydratedMs: window.__bootProfile?.hydratedMs || null, totalMs: window.__bootProfile?.totalMs || null }); ctx.state.fpsAcc = 0; ctx.state.fpsN = 0; }
+  stepAQ(_workMs); ctx.state.fpsAcc += dt; ctx.state.fpsN++; if (ctx.state.fpsAcc > 0.5) { const _curFps = Math.round(1000 / (AQ.real || 16.7)); const _fpsEl = $('#fps'); if (_fpsEl) _fpsEl.textContent = _curFps; const _fpsWrap = $('#fpsWrap'); if (_fpsWrap) _fpsWrap.dataset.fps = _curFps >= 45 ? 'good' : _curFps >= 28 ? 'mid' : 'low'; /* fps nyata dari performance.now; dt simulasi di-clamp */ if ($('#sv')) $('#sv').textContent = nv.toLocaleString('id-ID'); document.documentElement.dataset.perf = JSON.stringify({ fps: _curFps, quality: CFG.quality, directRender: _useDirect, frameMs: +(AQ.real || 16.7).toFixed(1), cpuMs: +AQ.cpuMs.toFixed(1), gpuMs: +AQ.gpuMs.toFixed(1), shadowMs: +AQ.shadowGpuMs.toFixed(1), postMs: +AQ.postGpuMs.toFixed(1), aqLvl: AQ.lvl, cpuLvl: AQ.cpuLvl, dpr: CFG.dpr, calls: ctx.renderPass?.lastCalls ?? renderer.info.render.calls, tris: ctx.renderPass?.lastTris ?? renderer.info.render.triangles, tex: renderer.info.memory.textures, veh: nv, stage1Trees: window.__stage1TreesFlushed || null, hydratedMs: window.__bootProfile?.hydratedMs || null, totalMs: window.__bootProfile?.totalMs || null }); ctx.state.fpsAcc = 0; ctx.state.fpsN = 0; }
 }
 
 const __fl0 = performance.now();
@@ -1443,7 +1465,18 @@ loaderSet('Siap', 1);
     }
   });
 }
-window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, get TRAINS() { return ctx.TRAINS; }, get placeStreamer() { return ctx.placeStreamer; }, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, resources: ctx.resources, get VEH() { return ctx.VEH; }, get PEDS() { return ctx.PEDS; }, get EDGES() { return ctx.EDGES; }, getResourceInventory: ctx.getResourceInventory, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
+window.__perfStats = () => ({
+  fps: Math.round(1000 / (AQ.real || 16.7)),
+  frameMs: +(AQ.real || 16.7).toFixed(1),
+  cpuMs: +AQ.cpuMs.toFixed(1),
+  calls: ctx.renderPass?.lastCalls ?? renderer.info.render.calls,
+  triangles: ctx.renderPass?.lastTris ?? renderer.info.render.triangles,
+  geometries: renderer.info.memory.geometries,
+  textures: renderer.info.memory.textures,
+  preset: CFG.quality,
+  directRender: Boolean(CFG.directRender && CEL.cur <= 0.002 && CEL.wipe <= 0.001),
+});
+window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, get TRAINS() { return ctx.TRAINS; }, get placeStreamer() { return ctx.placeStreamer; }, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, setQualityPreset: ctx.setQualityPreset, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, resources: ctx.resources, get VEH() { return ctx.VEH; }, get PEDS() { return ctx.PEDS; }, get EDGES() { return ctx.EDGES; }, getResourceInventory: ctx.getResourceInventory, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
   setRealTime: v => { ENV.realtime = !!v; if (v) { ctx.state.PLAY = false; $('#play')?.setAttribute('aria-pressed', 'false'); ENV.hour = getWibHour(); timeEl.value = ENV.hour; } },
   go: (lon, lat, z) => { const [x, zz] = toXZ(lon, lat); Object.assign(CAM.goal, { x, z: zz, zoom: z }); Object.assign(CAM.cur, { x, z: zz, zoom: z, yaw: CAM.goal.yaw }); for (const k in CAM.vel) CAM.vel[k] = 0; }, setProj, src: v => { ctx.state.SRC_GOAL = v; } };
 }

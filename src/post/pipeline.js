@@ -145,7 +145,13 @@ class SceneRenderPass extends Pass {
     });
     this.blitQ = new FullScreenQuad(this.blitMat);
   }
-  setSize(w, h) { this.rt.setSize(w, h); }
+  setSize(w, h) {
+    if (CFG.directRender && !(ctx.CEL?.cur > 0.002)) {
+      this.rt.setSize(4, 4);
+      return;
+    }
+    this.rt.setSize(w, h);
+  }
   render(renderer, writeBuffer) {
     const oldAutoClear = renderer.autoClear;
     renderer.autoClear = true;
@@ -157,7 +163,7 @@ class SceneRenderPass extends Pass {
     renderer.autoClear = oldAutoClear;
     /* Zero-copy bypass when CFG.msaa === 0 & GTAO is fused into sscsPass (output=Off) & a swapping post-pass runs before CloudOverlayPass */
     const gtaoWritesBuf = Boolean(gtao?.enabled && gtao.output !== GTAOPass.OUTPUT.Off);
-    const hasSwapBeforeCloud = Boolean(sscsPass?.enabled || (volPass?.enabled && U.uVolOn.value >= 0.5) || taa?.enabled || SANE?.enabled);
+    const hasSwapBeforeCloud = Boolean(sscsPass?.enabled || (volPass?.enabled && U.uVolOn.value >= 0.5) || taa?.enabled || SANE?.enabled || cloudOvlPass?.enabled || GRADE?.enabled);
     if (CFG.msaa === 0 && !this.renderToScreen && !gtaoWritesBuf && hasSwapBeforeCloud) {
       this.needsSwap = false;
       composer.readBuffer = this.rt;
@@ -182,7 +188,13 @@ class DepthCopyPass extends Pass {
     this.q = new FullScreenQuad(new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tD: { value: null } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: 'uniform sampler2D tD; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(tD, vUv).r, 0.0, 0.0, 1.0); }' }));
   }
-  setSize(w, h) { this.rt.setSize(w, h); }
+  setSize(w, h) {
+    if (CFG.directRender && !(ctx.CEL?.cur > 0.002)) {
+      this.rt.setSize(4, 4);
+      return;
+    }
+    this.rt.setSize(w, h);
+  }
   render(renderer) { this.q.material.uniforms.tD.value = sceneRT.depthTexture; renderer.setRenderTarget(this.rt); this.q.render(renderer); }
 }
 const depthCopy = CFG.msaa > 0
@@ -190,11 +202,11 @@ const depthCopy = CFG.msaa > 0
   : { rt: { texture: sceneRT.depthTexture }, enabled: false, setSize() {} };
 const sceneDepthTex = depthCopy.rt.texture;
 let gtao = null, gtaoMatO = null, gtaoMatP = null;
-if (CFG.ao && !CFG.fastMobile) {
-  gtao = new GTAOPass(scene, aoCam, innerWidth, innerHeight);
-  gtao.updateGtaoMaterial({ radius: 4.8, distanceExponent: 1.4, thickness: 4.4, scale: 1.35, samples: Math.max(4, CFG.gtaoSamples || 6), distanceFallOff: 1 });
-  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2.8, normalPhi: 4.0, radius: 5, rings: 2, samples: GPU.tier >= 3 ? 6 : 4 });
-  gtao.blendIntensity = 0.42; gtao.enabled = CFG.ao; gtao.output = GTAOPass.OUTPUT.Off; gtao.needsSwap = false; composer.addPass(gtao); gtao.setGBuffer(sceneDepthTex);
+if (!CFG.fastMobile && !GPU.isSoftware) {
+  gtao = new GTAOPass(scene, aoCam, CFG.ao ? innerWidth : 4, CFG.ao ? innerHeight : 4);
+  gtao.updateGtaoMaterial({ radius: 4.8, distanceExponent: 1.4, thickness: 4.4, scale: 1.35, samples: Math.max(4, CFG.gtaoSamples || 4), distanceFallOff: 1 });
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2.8, normalPhi: 4.0, radius: 5, rings: 2, samples: CFG.gtaoPdSamples || (GPU.tier >= 3 ? 6 : 4) });
+  gtao.blendIntensity = 0.42; gtao.enabled = Boolean(CFG.ao); gtao.output = GTAOPass.OUTPUT.Off; gtao.needsSwap = false; composer.addPass(gtao); gtao.setGBuffer(sceneDepthTex);
 }
 /* FUSED PRE-TAA GTAO BILATERAL MULTIPLY + 3D VIEW-SPACE CONTACT SHADOWS + ARCHITECTURAL CAVITY
    (Eliminates 3 full-res HDR passes when GTAO is on & removes hard-cutoff focusK light-band flash on pointer move!) */
@@ -340,7 +352,7 @@ const sscsPass = new ShaderPass({
 sscsPass.material.depthTest = sscsPass.material.depthWrite = false;
 sscsPass.uniforms.tDepth.value = sceneDepthTex;
 Object.assign(sscsPass.uniforms, { uNight: U.uNight, uMoonK: U.uMoonK, uWet: U.uWet, uOvercast: U.uOvercast, uWeatherLUT: U.uWeatherLUT, uWeatherLUTOn: U.uWeatherLUTOn, uMapXf: U.uMapXf, uCel: U.uCel, uFrameJ: U.uFrameJ, uRevZ: U.uRevZ, uZoomG: U.uZoom });
-sscsPass.enabled = !CFG.fastMobile;
+sscsPass.enabled = Boolean((CFG.sscs || CFG.ao) && !CFG.fastMobile);
 if (!CFG.fastMobile) composer.addPass(sscsPass);
 /* WHOLE-CITY HEIGHTFIELD CREPUSCULAR SHAFTS (Realism Engine 3.0 — Nol Kotak Frustum, Nol Clip Abu-abu, 0.00 ms di Siang Hari!):
    - Raymarch 12-tap IGN eksponensial melawan uHeightTex (seluruh slab 2.37x3.97 km: menara, kampung, Monas, viaduk, & tajuk pohon!)
@@ -907,6 +919,12 @@ class VolumetricPass extends Pass {
     this.compMat.uniforms.uTexel.value.set(1 / hw, 1 / hh);
   }
   setSize(w, h) {
+    if (!CFG.vol) {
+      this._targetW = 4;
+      this._targetH = 4;
+      if (this._allocW > 4) this._resizeRTs(4, 4);
+      return;
+    }
     /* Resolusi volumetrik adaptif sesuai spesifikasi GPU/Mac (0.50x penuh di Apple Silicon / diskrit; 0.42x di iGPU; 0.35x di mobile) */
     const sc = CFG.volScale || 0.50;
     this._targetW = Math.max(4, Math.round(w * sc));
@@ -916,10 +934,10 @@ class VolumetricPass extends Pass {
     }
   }
   render(renderer, writeBuffer, readBuffer) {
-    if (U.uVolOn.value < 0.5) {
-      this.needsSwap = false; this.hValid = 0; SANE.enabled = !JIT.on;
+    if (!CFG.vol || U.uVolOn.value < 0.5) {
+      this.needsSwap = false; this.hValid = 0; SANE.enabled = !JIT.on && Boolean(CFG.bloom) && !CFG.fastMobile;
       /* Shrink idle volumetric RTs to 4x4 after 60 inactive frames (e.g. World B / ?novol) -> reclaims VRAM cleanly! */
-      if (++this._idleFrames === 60 && this._allocW > 4) this._resizeRTs(4, 4);
+      if ((!CFG.vol || ++this._idleFrames === 60) && this._allocW > 4) this._resizeRTs(4, 4);
       return;
     }
     this._idleFrames = 0;
@@ -952,7 +970,7 @@ class VolumetricPass extends Pass {
     this.qComp.render(renderer);
   }
 }
-const volPass = (CFG.vol && !CFG.fastMobile) ? new VolumetricPass() : {
+const volPass = (!CFG.fastMobile) ? (() => { const v = new VolumetricPass(); v.enabled = Boolean(CFG.vol); return v; })() : {
   enabled: false, needsSwap: false, unjitteredVP: new THREE.Matrix4(),
   rayMat: { uniforms: { uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() }, uIsOrtho: { value: 1 }, uMist: { value: 0 }, uVolN: { value: 0 }, uLowSunK: { value: 0 }, uRayLen: { value: 0 }, uHRange: { value: 0 }, uClHaze: { value: 0 }, uSemK: { value: 0 }, uMistOff: { value: new THREE.Vector2() }, uVEye: { value: new THREE.Vector3() }, uStir: { value: new THREE.Vector3() } } },
   blurMat: { uniforms: { uSun: { value: new THREE.Vector2() }, uSunDir2D: { value: new THREE.Vector2(0.7, -0.3) }, uAsp: { value: 1.5 }, uJ: { value: 0 }, uLen: { value: 0 }, uMix: { value: 0 } } },
@@ -966,7 +984,7 @@ const _vSunV = new THREE.Vector3(), _vSunW = new THREE.Vector3();
    - perspektif dengan orb terlihat di layar: poros = posisi orb asli */
 const SA = { _p: new THREE.Vector3(), pk: 0 };
 function shaftAnchor() {
-  if (!CFG.vol) return;
+  if (!CFG.vol || !volPass.enabled) return;
   const { CAM, viewH } = ctx;
   const BU = volPass.blurMat.uniforms, FU = volPass.fanMat.uniforms, CU = volPass.compMat.uniforms, asp = innerWidth / Math.max(1, innerHeight), vh = viewH(CAM.cur.zoom);
   /* Align shaft smear & crepuscular fan 1:1 with U.uSunDir (exact directional vector casting shadows & 3D raymarched shafts -> zero angular drift at sunrise/sunset!) */
@@ -987,7 +1005,7 @@ function shaftAnchor() {
   VOL_NF.value.set(ctx.state.cam.near, ctx.state.cam.far, ctx.state.cam.isOrthographicCamera ? 1 : 0);
   if (ctx.state.cam.isOrthographicCamera) VOL_TOL.value.set(Math.max(1.5, vh * 0.004), 0); else VOL_TOL.value.set(0.6, 0.012);
 }
-if (CFG.vol && !CFG.fastMobile) composer.addPass(volPass);
+if (!CFG.fastMobile) composer.addPass(volPass);
 /* ---------- POST-GTAO / POST-SSCS ATMOSPHERIC OVERLAY PASS (STYLE 02 VOLUMETRIC CLOUDS + SIZE-MATCHED RAIN CURTAIN + PART/CARVE POINTER TRAIL!) ----------
    - Satu pipeline bersih tanpa konflik uniform: per-cloud analytical Ray-AABB + front-to-back sort + exact Style 02 local sphere-trace!
    - Nol clipping tepi slab di Ortho (awan mengapung alami di atas diorama), tirai hujan 100% dikunci ke perut & lebar awan induknya! */
@@ -1022,7 +1040,7 @@ class CloudOverlayPass extends Pass {
     this.lobeTex.flipY = false;
     this.lobeTex.needsUpdate = true;
     /* [WAVE 2 #2B] GPU-baked seamless 64^3 RGBA8 3D Cloud Noise (<0.5ms GPU, 0ms CPU boot, 8 texels/cell C2 quintic!) */
-    this.noise3DRT = bakeCloudNoise3D(renderer, 64);
+    this.noise3DRT = CFG.clouds ? bakeCloudNoise3D(renderer, 64) : null;
     const vs = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
     this.volCloudMat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false, blending: THREE.NoBlending,
@@ -2128,6 +2146,17 @@ class CloudOverlayPass extends Pass {
     const rw = Math.max(1, w), rh = Math.max(1, h);
     this._lastW = rw; this._lastH = rh;
     CLOUD_OVL_U.uOvlRes.value.set(rw, rh);
+    if (!CFG.clouds) {
+      this.rtCloud.setSize(4, 4);
+      this.rtCirrus.setSize(4, 4);
+      this._lastClT = -1e9;
+      this._lastClF = -99;
+      this._clCam[0] = NaN;
+      this._lastCirT = -1e9;
+      this._lastCirF = -99;
+      this._cirCam[0] = NaN;
+      return;
+    }
     const baseSc = CFG.cloudScale || (MOBILE ? 0.42 : 0.50);
     const sc = baseSc * (this.scaleMul || 1.0);
     const cw = Math.max(4, Math.round(rw * sc)), ch = Math.max(4, Math.round(rh * sc));
@@ -2135,8 +2164,9 @@ class CloudOverlayPass extends Pass {
     this._lastClT = -1e9;
     this._lastClF = -99;
     this._clCam[0] = NaN;
-    /* High-altitude cirrus wisps are soft atmospheric streaks -> 0.33x res (-56% fillrate, 0% visible aliasing!) */
-    this.rtCirrus.setSize(Math.max(4, Math.round(rw * 0.33)), Math.max(4, Math.round(rh * 0.33)));
+    /* High-altitude cirrus wisps are soft atmospheric streaks -> 0.25x-0.33x res */
+    const cirSc = CFG.cirrusScale || 0.33;
+    this.rtCirrus.setSize(Math.max(4, Math.round(rw * cirSc)), Math.max(4, Math.round(rh * cirSc)));
     this._lastCirT = -1e9;
     this._lastCirF = -99;
     this._cirCam[0] = NaN;
@@ -2147,6 +2177,15 @@ class CloudOverlayPass extends Pass {
     this._savedProj.copy(ctx.state.cam.projectionMatrix);
     this._savedInvProj.copy(ctx.state.cam.projectionMatrixInverse);
     try {
+      if (!CFG.clouds) {
+        this.needsSwap = false;
+        return;
+      }
+      if (!this.noise3DRT) {
+        this.noise3DRT = bakeCloudNoise3D(renderer, 64);
+        this.volCloudMat.uniforms.uClNoise3D.value = this.noise3DRT ? this.noise3DRT.texture : null;
+        this.volCloudMat.uniforms.uClNoiseOn.value = this.noise3DRT ? 1 : 0;
+      }
       CLOUD_OVL_U.tDepth.value = sceneDepthTex;
       this.cirrusMat.uniforms.tDepth.value = sceneDepthTex;
       CLOUD_OVL_U.uOvlRes.value.set(Math.max(1, readBuffer.width), Math.max(1, readBuffer.height));
@@ -2432,6 +2471,7 @@ class CloudOverlayPass extends Pass {
   }
 }
 const cloudOvlPass = new CloudOverlayPass();
+cloudOvlPass.enabled = Boolean(CFG.clouds);
 /* dua material GTAO siap pakai (ortho + perspektif) + patch NaN/shear Three.js + depth-aware bilateral upsample + free unused normalRenderTarget */
 if (gtao) {
   if (gtao.normalRenderTarget) {
@@ -2509,6 +2549,10 @@ if (gtao) {
   /* AO setengah resolusi dalam R8 (8x hemat VRAM & bandwidth!), di-upscale bilateral di sscsPass (0 extra HDR passes!). */
   const ss = gtao.setSize.bind(gtao);
   gtao.setSize = (w, h) => {
+    if (!CFG.ao) {
+      ss(4, 4);
+      return;
+    }
     const hw = Math.max(1, Math.round(w / 2)), hh = Math.max(1, Math.round(h / 2));
     ss(hw, hh);
     gtaoMatO.uniforms.resolution.value.set(hw, hh);
@@ -2528,7 +2572,7 @@ const SANE = new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexSha
   /* cek NaN/Inf lewat pola bit IEEE (eksponen semua 1). "x == x" bisa dioptimasi compiler jadi selalu benar (terbukti di
      SwiftShader/ANGLE): NaN di kanal G/B lolos, layar menampilkannya 0 → bintik MERAH di batang Monas saat transisi perspektif */
   fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; bool bad(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u || abs(x) > 6e4; } void main(){ vec4 c = texture2D(tDiffuse, vUv); if (bad(c.r) || bad(c.g) || bad(c.b)) c.rgb = vec3(0.0); gl_FragColor = vec4(clamp(c.rgb, 0.0, 48.0), bad(c.a) ? 1.0 : c.a); }' });
-SANE.material.depthTest = SANE.material.depthWrite = false; SANE.enabled = !CFG.taa && !CFG.fastMobile; /* quad layar penuh tidak boleh menulis depth; saat TAA aktif sanitasi IEEE NaN/Inf sudah menyatu di TAAPass.res */
+SANE.material.depthTest = SANE.material.depthWrite = false; SANE.enabled = !CFG.taa && Boolean(CFG.bloom) && !CFG.fastMobile; /* quad layar penuh tidak boleh menulis depth; saat TAA aktif sanitasi IEEE NaN/Inf sudah menyatu di TAAPass.res */
 if (!CFG.fastMobile) composer.addPass(SANE);
 /* ---------- TAA: kamera ortho digeser sub-piksel tiap frame (Halton 2,3), history direproyeksi lalu dijepit ke varians tetangga.
    Pada ortho dengan arah pandang yang sama, geser & zoom = transformasi afin layar yang tak bergantung kedalaman, jadi
@@ -2593,7 +2637,14 @@ class TAAPass extends Pass {
           vec3 r = clamp(c + (4.0 * c - n - s - e - w) * uK * 0.25, mn, mx); /* tajamkan, tapi tak boleh melampaui tetangga: tidak ada halo */
           float m = max(r.r, max(r.g, r.b)); gl_FragColor = vec4(r / max(1.0 - m, 1e-3), 1.0); }` });
     this.q1 = new FullScreenQuad(this.res); this.q2 = new FullScreenQuad(this.out); }
-  setSize(w, h) { this.hist.forEach(r => r.setSize(w, h)); this.res.uniforms.uTx.value.set(1 / w, 1 / h); this.out.uniforms.uTx.value.set(1 / w, 1 / h); this.valid = false; }
+  setSize(w, h) {
+    if (!CFG.taa) {
+      this.hist.forEach(r => r.setSize(4, 4));
+      this.valid = false;
+      return;
+    }
+    this.hist.forEach(r => r.setSize(w, h)); this.res.uniforms.uTx.value.set(1 / w, 1 / h); this.out.uniforms.uTx.value.set(1 / w, 1 / h); this.valid = false;
+  }
   render(renderer, writeBuffer, readBuffer) {
     const cur = this.hist[this.i], prev = this.hist[1 - this.i];
     this.res.uniforms.tCur.value = readBuffer.texture; this.res.uniforms.tHist.value = prev.texture; this.res.uniforms.uValid.value = this.valid ? 1 : 0;
@@ -2606,7 +2657,7 @@ const smaa = (!/nosmaa/.test(location.search) && !CFG.taa && !CFG.fastMobile)
   ? (() => { const s = new SMAAPass(); composer.addPass(s); Object.values(s).forEach(v => { if (v && v.isMaterial) v.depthTest = v.depthWrite = false; }); return s; })()
   : { enabled: false };
 const taa = !CFG.fastMobile
-  ? (() => { const t = new TAAPass(); composer.addPass(t); return t; })()
+  ? (() => { const t = new TAAPass(); t.enabled = Boolean(CFG.taa); composer.addPass(t); return t; })()
   : { enabled: false, valid: false, res: { uniforms: { uRe: { value: new THREE.Matrix4() }, uZ: { value: 0 }, tDepth: { value: null }, uDepthOn: { value: 0 }, uA: { value: 0.1 }, uZoomVel: { value: 0 } } }, out: { uniforms: { uK: { value: 0 } } }, setSize() {} };
 /* [POST-TAA CLOUDS] Awan Style 02, cirrostratus, contrail, & tirai hujan dikomposit SETELAH TAA -> nol ghosting/smear dari reproyeksi depth tanah! */
 composer.addPass(cloudOvlPass);
@@ -2621,7 +2672,8 @@ class KawaseBloomPass extends Pass {
     super();
     this.needsSwap = false;
     this.strength = 0.25; this.threshold = 1.24; this.radius = 0.85; this.exp = 1.06;
-    this.mipCount = Math.max(3, Math.min(5, mipCount));
+    this.mipCount = 4;
+    this.activeMips = Math.max(2, Math.min(this.mipCount, mipCount || 3));
     const opts = { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     this.mips = [];
     for (let i = 0; i < this.mipCount; i++) this.mips.push(new THREE.WebGLRenderTarget(4, 4, opts));
@@ -2707,15 +2759,25 @@ class KawaseBloomPass extends Pass {
   get outputTexture() { return this.mips[0].texture; }
   get midTexture() { return this.mips[Math.min(2, this.mips.length - 1)].texture; }
   setSize(w, h) {
+    if (!CFG.bloom) {
+      for (let i = 0; i < this.mips.length; i++) this.mips[i].setSize(4, 4);
+      return;
+    }
     let mw = Math.max(2, Math.round(w * 0.5)), mh = Math.max(2, Math.round(h * 0.5));
     for (let i = 0; i < this.mips.length; i++) {
-      this.mips[i].setSize(mw, mh);
-      mw = Math.max(2, Math.round(mw * 0.5)); mh = Math.max(2, Math.round(mh * 0.5));
+      if (i < this.activeMips) {
+        this.mips[i].setSize(mw, mh);
+        mw = Math.max(2, Math.round(mw * 0.5)); mh = Math.max(2, Math.round(mh * 0.5));
+      } else {
+        this.mips[i].setSize(4, 4);
+      }
     }
   }
   render(renderer, writeBuffer, readBuffer) {
+    if (!CFG.bloom) return;
     const oldAC = renderer.autoClear;
     renderer.autoClear = false;
+    const nMips = Math.max(2, Math.min(this.mips.length, this.activeMips || this.mips.length));
     /* Exposure-Normalized Jimenez Dual-Filter Kawase Bloom Pyramid (dofA/dofB mati sudah dihapus -> 2 half-res 9-tap pass/frame hemat!) */
     this.preMat.uniforms.tSrc.value = readBuffer.texture;
     this.preMat.uniforms.uTx.value.set(1 / Math.max(1, readBuffer.width), 1 / Math.max(1, readBuffer.height));
@@ -2723,7 +2785,7 @@ class KawaseBloomPass extends Pass {
     this.preMat.uniforms.uExp.value = this.exp;
     renderer.setRenderTarget(this.mips[0]);
     this.qPre.render(renderer);
-    for (let i = 1; i < this.mips.length; i++) {
+    for (let i = 1; i < nMips; i++) {
       const prev = this.mips[i - 1], cur = this.mips[i];
       this.downMat.uniforms.tSrc.value = prev.texture;
       this.downMat.uniforms.uTx.value.set(1 / prev.width, 1 / prev.height);
@@ -2731,7 +2793,7 @@ class KawaseBloomPass extends Pass {
       this.qDown.render(renderer);
     }
     this.upMat.uniforms.uW.value = Math.min(0.76, Math.max(0.25, 0.56 * this.radius));
-    for (let i = this.mips.length - 1; i > 0; i--) {
+    for (let i = nMips - 1; i > 0; i--) {
       const src = this.mips[i], dst = this.mips[i - 1];
       this.upMat.uniforms.tSrc.value = src.texture;
       this.upMat.uniforms.uTx.value.set(1.15 / src.width, 1.15 / src.height);
@@ -2742,6 +2804,7 @@ class KawaseBloomPass extends Pass {
   }
 }
 const bloom = new KawaseBloomPass(Math.round(innerWidth * CFG.dpr), Math.round(innerHeight * CFG.dpr), CFG.bloomMips);
+bloom.enabled = Boolean(CFG.bloom);
 composer.addPass(bloom);
 /* ---------- DYNAMIC-IMPORT WORLD B (Ilustrasi / Ligne Claire): 0 byte JS & 0 VRAM di mode Realism sampai tombol Ilustrasi diklik! ---------- */
 let _wb = null;
@@ -2923,12 +2986,17 @@ class BokehPass extends Pass {
   }
   get outputTexture() { return this.rt.texture; }
   setSize(w, h) {
+    if (!CFG.bokeh) {
+      this.rtA.setSize(4, 4);
+      this.rt.setSize(4, 4);
+      return;
+    }
     const hw = Math.max(2, Math.round(w * 0.5)), hh = Math.max(2, Math.round(h * 0.5));
     this.rtA.setSize(hw, hh);
     this.rt.setSize(hw, hh);
   }
   render(renderer, writeBuffer, readBuffer) {
-    if (this.uniforms.uStr.value < 0.005 && this.uniforms.uScrim.value < 0.005) {
+    if (!CFG.bokeh || (this.uniforms.uStr.value < 0.005 && this.uniforms.uScrim.value < 0.005)) {
       this.uBokehOn.value = 0;
       return;
     }
@@ -2962,6 +3030,8 @@ class BokehPass extends Pass {
   }
 }
 const bokehPass = new BokehPass(Math.round(innerWidth * CFG.dpr), Math.round(innerHeight * CFG.dpr));
+bokehPass.enabled = Boolean(CFG.bokeh);
+bokehPass.fastMode = Boolean(CFG.bokehFast);
 composer.addPass(bokehPass);
 /* REALISM ENGINE 3.0 UBER PASS:
    - Fused Half-Res Linear HDR Circular Golden-Angle Vogel Disc Bokeh (pre-AgX -> true glowing HDR bokeh orbs!)
@@ -2975,7 +3045,7 @@ const GRADE = new ShaderPass({
     uBloomStr: { value: 0.25 },
     uRes: { value: new THREE.Vector2(innerWidth * CFG.dpr, innerHeight * CFG.dpr) },
     uFocus: { value: 0.5 }, uFocusUV: { value: new THREE.Vector2(0.5, 0.5) }, uBand: { value: CFG.tilt.band }, uStr: { value: 1 }, uScrim: { value: 1 }, uTopH: { value: 0.16 }, uMaxPx: { value: CFG.tilt.maxPx }, uPersp: { value: 0 },
-    uNight: U.uNight, uWet: U.uWet, uStyl: U.uStyl, uRevZ: U.uRevZ, uAmt: { value: 1 }, uWarm: { value: 0 }, uWB: { value: new THREE.Vector3(1, 1, 1) }, uCel: U.uCel, uExp: { value: 1.06 },
+    uNight: U.uNight, uWet: U.uWet, uStyl: U.uStyl, uRevZ: U.uRevZ, uQualityTier: U.uQualityTier, uAmt: { value: 1 }, uWarm: { value: 0 }, uWB: { value: new THREE.Vector3(1, 1, 1) }, uCel: U.uCel, uExp: { value: 1.06 },
     uHeat: U.uHeat, uFlash: U.uFlash, uCamWorldG: { value: new THREE.Matrix4() }, uSmogTexG: U.uSmogTex, uSmogXfG: U.uSmogXf, uWindG: U.uWind,
     uSunScr: { value: new THREE.Vector4(-2, -2, 0, 0) }, uMoonScr: { value: new THREE.Vector4(-2, -2, 0, 0) }, uAsp: { value: 1.5 },
     uInvProj: { value: new THREE.Matrix4() }, uSunView: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmbCol: { value: new THREE.Color(0.4, 0.4, 0.4) }, uTime: { value: 0 }, uZoomG: { value: 1.5 }
@@ -2985,7 +3055,7 @@ const GRADE = new ShaderPass({
     uniform sampler2D tDiffuse, tDepth, tBloom, tBloomMid, tBokeh;
     uniform vec2 uRes, uFocusUV;
     uniform float uFocus, uBand, uStr, uScrim, uTopH, uMaxPx, uPersp, uBloomStr, uBokehOn;
-    uniform float uNight, uWet, uAmt, uWarm, uCel, uExp, uAsp, uHeat, uFlash, uRevZ; uniform float uStyl; uniform vec3 uWB;
+    uniform float uNight, uWet, uAmt, uWarm, uCel, uExp, uAsp, uHeat, uFlash, uRevZ, uQualityTier; uniform float uStyl; uniform vec3 uWB;
     uniform vec4 uSunScr, uMoonScr;
     uniform mat4 uInvProj, uCamWorldG; uniform sampler2D uSmogTexG; uniform vec4 uSmogXfG; uniform vec3 uWindG;
     uniform vec3 uSunView, uSunCol, uAmbCol;
@@ -3046,6 +3116,22 @@ const GRADE = new ShaderPass({
       return mix(pow(lin, vec3(1.0 / 2.4)) * 1.055 - 0.055, lin * 12.92, step(lin, vec3(0.0031308)));
     }
     void main(){
+      if (uQualityTier < 0.5) {
+        vec3 hdr0 = texture2D(tDiffuse, vUv).rgb;
+        if (_badF(hdr0.r) || _badF(hdr0.g) || _badF(hdr0.b)) hdr0 = vec3(0.0);
+        hdr0 = clamp(hdr0, 0.0, 48.0);
+        vec3 hdr = hdr0 * uExp + vec3(0.10, 0.13, 0.20) * uFlash * (1.0 - uCel);
+        vec3 hdrIn = mix(hdr0 * uExp, hdr * uWB, uAmt);
+        vec3 disp = agxLinearToDisplay(hdrIn);
+        float scTilt = scrimAt(vUv) * uScrim;
+        disp *= 1.0 - 0.48 * scTilt * scTilt;
+        vec2 qV = vUv - 0.5;
+        disp *= 1.0 - 0.14 * smoothstep(0.38, 0.88, length(qV * vec2(uRes.x / max(uRes.y, 1.0), 1.0) * 0.9));
+        vec2 fc = gl_FragCoord.xy + fract(uTime * 7.31) * vec2(113.0, 71.0);
+        disp += (ign(fc) + ign(fc + vec2(37.0, 17.0)) - 1.0) * (1.0 / 255.0);
+        gl_FragColor = vec4(clamp(disp, 0.0, 1.0), 1.0);
+        return;
+      }
       float zC = texture2D(tDepth, vUv).r;
       float rW = 1.0 - uCel;
       vec2 px = 1.0 / max(uRes, vec2(1.0));
@@ -3221,7 +3307,7 @@ GRADE.uniforms.tBloom.value = bloom.outputTexture;
 GRADE.uniforms.tBloomMid.value = bloom.midTexture;
 GRADE.uniforms.tBokeh.value = bokehPass.outputTexture;
 GRADE.uniforms.uBokehOn = bokehPass.uBokehOn;
-Object.assign(GRADE.uniforms, { uInvProj: sscsPass.uniforms.uInvProj, uSunView: sscsPass.uniforms.uSunView, uSunCol: U.uSunCol, uAmbCol: U.uAmbCol, uTime: U.uTime, uCel: U.uCel, uStyl: U.uStyl, uRevZ: U.uRevZ, uHeat: U.uHeat, uFlash: U.uFlash, uSmogTexG: U.uSmogTex, uSmogXfG: U.uSmogXf, uWindG: U.uWind });
+Object.assign(GRADE.uniforms, { uInvProj: sscsPass.uniforms.uInvProj, uSunView: sscsPass.uniforms.uSunView, uSunCol: U.uSunCol, uAmbCol: U.uAmbCol, uTime: U.uTime, uCel: U.uCel, uStyl: U.uStyl, uRevZ: U.uRevZ, uQualityTier: U.uQualityTier, uHeat: U.uHeat, uFlash: U.uFlash, uSmogTexG: U.uSmogTex, uSmogXfG: U.uSmogXf, uWindG: U.uWind });
 Object.assign(sscsPass.uniforms, { uAmt: GRADE.uniforms.uAmt, uFocus: GRADE.uniforms.uFocus, uBand: GRADE.uniforms.uBand, uZoomG: U.uZoom, uMoonK: U.uMoonK });
 /* Share exact live tilt-shift uniform objects between bokehPass (TILTS[0]) and GRADE so frame-loop & shadows-wind-aq sync both in 1 write! */
 const _tiltDpr = Math.max(1.0, Math.min(1.5, CFG.dpr));
@@ -3239,6 +3325,6 @@ composer.addPass(GRADE);
 const TILTS = [bokehPass];
 
   Object.assign(ctx, {
-    ANIME, BOKEH_PASS: bokehPass, CEL_PASS, GRADE, JIT, SA, TILTS, VOL_ZREF, _invVP, _v4, animeWorld, bloom, celWorldGeo, cloudOvlPass, composer, depthCopy, disposeWorldB, ensureWorldB, gtao, gtaoMatO, gtaoMatP, halton, renderPass, sceneDepthTex, smaa, sscsPass, taa, volPass, weatherLutPass, worldBArch
+    ANIME, BOKEH_PASS: bokehPass, CEL_PASS, GRADE, JIT, SA, SANE, TILTS, VOL_ZREF, _invVP, _v4, animeWorld, bloom, celWorldGeo, cloudOvlPass, composer, depthCopy, disposeWorldB, ensureWorldB, gtao, gtaoMatO, gtaoMatP, halton, renderPass, sceneDepthTex, smaa, sscsPass, taa, volPass, weatherLutPass, worldBArch
   });
 }

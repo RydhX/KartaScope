@@ -6,7 +6,8 @@ export async function initSkyWeather(ctx) {
     BOLT_SEGS, CFG, CLOUDS, CLOUD_P, GPU, R, SX0, SX1, SZ0, SZ1, U, WF, boltA0, boltA1, boltAW, boltB0, boltB1, boltBW, boltMat, boltMesh, cloudU, flashBeam, loaderSet, monasFlameM, rain, renderer, scene, splash, tick0
   } = ctx;
 loaderSet('Menyalakan langit…', 0.9); await tick0();
-const sun = new THREE.DirectionalLight(0xffffff, 3); sun.castShadow = true; sun.shadow.mapSize.set(CFG.shadow, CFG.shadow);
+const sun = new THREE.DirectionalLight(0xffffff, 3); sun.castShadow = Boolean(CFG.shadows);
+const _sunShSz = Math.max(256, CFG.shadow || 1024); sun.shadow.mapSize.set(_sunShSz, _sunShSz);
 sun.shadow.camera.near = 50; sun.shadow.camera.far = 5200; scene.add(sun, sun.target);
 /* Rig 2-titik sinematik tropis (tanpa sun2 +13.7M tris & tanpa dead rimL -> NUM_DIR_LIGHTS 3 -> 2, hemat 33% ALU PBR di seluruh kota!):
    - sun (key): 4096 PCF + Dual-Cascade Heightfield fallback (satu-satunya shadow caster!)
@@ -822,7 +823,7 @@ function updateSky(dt) {
   bloom.strength = THREE.MathUtils.lerp(bStrReal, 0.18 + warm * 0.08 * (1 - night) + night * 0.34, celF) + U.uFlash.value * 0.22;
   bloom.threshold = THREE.MathUtils.lerp(bThrReal, 0.90 - night * 0.26, celF);
   bloom.radius = THREE.MathUtils.lerp(bRadReal, 0.85, celF);
-  bloom.enabled = bloom.strength > 0.012;
+  bloom.enabled = Boolean(CFG.bloom) && bloom.strength > 0.012;
   GRADE.uniforms.uBloomStr.value = bloom.enabled ? bloom.strength : 0.0;
   monasFlameM.emissiveIntensity = 0.05 + night * 2.8; GRADE.uniforms.uWarm.value = warmPM * day * (1 - night) * (1 - rn);
   U.uWet.value += ((ENV.camRain > 0.25 ? 1 : 0) - U.uWet.value) * Math.min(1, dt * (ENV.camRain > 0.25 ? 0.38 : 0.055));

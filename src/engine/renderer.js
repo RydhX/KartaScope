@@ -28,7 +28,7 @@ if (REV_Z) {
   };
 }
 renderer.setPixelRatio(CFG.dpr); renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.enabled = Boolean(CFG.shadows); renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.AgXToneMapping;
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ctx.state.contextLost = true; }, false);
 canvas.addEventListener('webglcontextrestored', () => { ctx.state.contextLost = false; window.location.reload(); }, false);
@@ -55,7 +55,7 @@ _terrainDemPlaceholder.wrapS = _terrainDemPlaceholder.wrapT = THREE.ClampToEdgeW
 _terrainDemPlaceholder.needsUpdate = true;
 
 const U = {
-  uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uRevZ: { value: REV_Z ? 1 : 0 },
+  uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uRevZ: { value: REV_Z ? 1 : 0 }, uQualityTier: { value: CFG.qualityTier ?? 1 },
   uWind: { value: new THREE.Vector3(...CFG.wind) }, uPush: { value: new THREE.Vector4(0, 0, 0, 30) }, uTrail: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uTrailB: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },
   uCamBack: { value: new THREE.Vector3(0, 1, 0) },
   uAOTex: { value: null }, uLampTex: { value: null }, uGreenTex: { value: null },
@@ -114,10 +114,14 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
       /* Margin blend Cascade 0 <-> Cascade 1 diperketat (6%) agar tepi layar tetap memakai Cascade 0 tajam tanpa jatuh ke CITYSH */
       float _c0In = smoothstep( 0.0, 0.06, _sc0.x ) * smoothstep( 1.0, 0.94, _sc0.x ) * smoothstep( 0.0, 0.06, _sc0.y ) * smoothstep( 1.0, 0.94, _sc0.y ) * smoothstep( 0.0, 0.04, _sc0.z ) * smoothstep( 1.0, 0.96, _sc0.z );
       if ( _c0In < 0.995 ) {
-        /* Unperturbed geometric vertex normal prevents per-window/rib bump-normal shadow sparkle in CITYSH */
-        vec3 _nWSh = inverseTransformDirection( nonPerturbedNormal, viewMatrix );
-        float _shC1 = heightShadow( vWPos + _nWSh * uCityTexW * 0.14, uSunDir );
-        _shC0 = mix( _shC1, _shC0, _c0In );
+        if ( uQualityTier < 0.5 ) {
+          _shC0 = mix( 1.0, _shC0, _c0In );
+        } else {
+          /* Unperturbed geometric vertex normal prevents per-window/rib bump-normal shadow sparkle in CITYSH */
+          vec3 _nWSh = inverseTransformDirection( nonPerturbedNormal, viewMatrix );
+          float _shC1 = heightShadow( vWPos + _nWSh * uCityTexW * 0.14, uSunDir );
+          _shC0 = mix( _shC1, _shC0, _c0In );
+        }
       }
       if ( _shC0 > 0.02 && vWPos.y < 18.0 ) {
         _shC0 = min( _shC0, dynVisV( vWPos, vec3( uSunDir ) ) ); /* [R1] skip dynamic car/ped shadow fetch on shadowed pixels or >18m roofs! */
@@ -137,12 +141,12 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
    3) Directional Sky-Tint aktif di SIANG (Matahari) maupun MALAM (Bulan + sodium kota) -> 100% Single Source of Truth! */
 THREE.ShaderChunk.aomap_fragment = THREE.ShaderChunk.aomap_fragment + `
 #ifdef HAS_HEIGHT_SH
-if (uCel < 0.5) {
+if (uCel < 0.5 && uQualityTier >= 0.5) {
   vec3 _nW = inverseTransformDirection(normal, viewMatrix);
   #ifdef PROP_TIER
   float _cao = 0.88;
   #else
-  float _cao = (_nW.y > 0.85 && vWPos.y > 22.0) ? 1.0 : canyonAO(vWPos, _nW);
+  float _cao = (uQualityTier < 0.5) ? 0.90 : ((_nW.y > 0.85 && vWPos.y > 22.0) ? 1.0 : canyonAO(vWPos, _nW));
   #endif
   /* Single cached uWeatherLUT fetch per fragment (kills 3 redundant texture fetches in overcastAt/skyOccAt/wetAt!) */
   vec4 _wlGI = sampleWeatherLUT(vWPos.xz);
@@ -183,7 +187,7 @@ if (uCel < 0.5) {
   float _castK = mix(0.42, 1.0, smoothstep(-0.35, 0.22, dot(_nW, uSunDir)));
   reflectedLight.indirectDiffuse *= 1.0 - uShDensity * _sh * _castK * max(_dayK, _moonDayK * 0.55) * _keyK;
   /* [TREE-DAPPLE] Bercak sinar matahari menembus celah daun HANYA saat tidak di bawah awan hujan (_sT) */
-  if (_nW.y > 0.75 && vWPos.y < 3.0 && _dayK > 0.02 && _stylSh > 0.02 && _sT > 0.12) {
+  if (uQualityTier >= 0.5 && _nW.y > 0.75 && vWPos.y < 3.0 && _dayK > 0.02 && _stylSh > 0.02 && _sT > 0.12) {
     vec2 _tUv = mapUV(vWPos + vec3(uSunDir.x, 0.0, uSunDir.z) * (3.5 / max(uSunDir.y, 0.22)));
     vec4 _tHs = textureLod(uHeightTex, _tUv, 0.0);
     float _treeH = _tHs.g;
@@ -216,40 +220,58 @@ uniform vec4 uCl[12]; uniform float uClY; uniform vec3 uClSun; uniform vec4 uClP
 uniform float uVolOn; uniform sampler2D uShadowTex; uniform mat4 uShadowMat; uniform vec3 uVolCol; uniform vec3 uVolDir;
 uniform vec3 uFogRef;
 #ifndef HAS_HEIGHT_SH
-uniform float uFrameJ; uniform float uSmog; uniform float uFlash; uniform vec3 uFlashPos; uniform float uZoom; uniform float uRainOn; uniform float uNight;
+uniform float uFrameJ; uniform float uSmog; uniform float uFlash; uniform vec3 uFlashPos; uniform float uZoom; uniform float uRainOn; uniform float uNight; uniform float uQualityTier;
 uniform vec4 uRainCell[8]; uniform vec4 uMapXf; uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
 #endif
 uniform vec3 uFogFar; uniform vec3 uFogFarCol; uniform vec3 uFogMie; uniform float uHazeT;
 float volDepth(vec4 v){ return dot(v, vec4(0.99609375, 0.003890991, 1.5199184e-5, 5.9604645e-8)); }
 float cloudShade(vec3 wp){
-  vec2 q = wp.xz + uClSun.xz * ((uClY - wp.y) / max(uClSun.y, 0.22));
-  if (uWeatherLUTOn > 0.5) {
-    vec2 uv = (q - uMapXf.xy) / uMapXf.zw;
-    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) return textureLod(uWeatherLUT, uv, 0.0).r;
+  float res = 0.0;
+  if (uQualityTier >= 0.5) {
+    vec2 q = wp.xz + uClSun.xz * ((uClY - wp.y) / max(uClSun.y, 0.22));
+    if (uWeatherLUTOn > 0.5) {
+      vec2 uv = (q - uMapXf.xy) / uMapXf.zw;
+      if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+        res = textureLod(uWeatherLUT, uv, 0.0).r;
+      }
+    } else {
+      float s = 0.0;
+      for (int i = 0; i < 12; i++) {
+        vec4 c = uCl[i];
+        if (c.w <= 0.001) continue;
+        float d = length(q - c.xy) / max(c.z, 1.0);
+        s = max(s, c.w * (1.0 - smoothstep(0.16, 1.04, d)));
+      }
+      if (uClPtr.w > 0.02 && s > 0.001) {
+        float pr = max(uClPtrRad, 14.0);
+        float hole = smoothstep(pr * 0.30, pr * 1.15, length(q - uClPtr.xz));
+        s *= mix(1.0, hole, uClPtr.w * 0.85);
+      }
+      res = s;
+    }
   }
-  float s = 0.0;
-  for (int i = 0; i < 12; i++) {
-    vec4 c = uCl[i];
-    if (c.w <= 0.001) continue;
-    float d = length(q - c.xy) / max(c.z, 1.0);
-    s = max(s, c.w * (1.0 - smoothstep(0.16, 1.04, d)));
-  }
-  if (uClPtr.w > 0.02 && s > 0.001) {
-    float pr = max(uClPtrRad, 14.0);
-    float hole = smoothstep(pr * 0.30, pr * 1.15, length(q - uClPtr.xz));
-    s *= mix(1.0, hole, uClPtr.w * 0.85);
-  }
-  return s;
+  return res;
 }
 float rainAtFog(vec2 xz){
-  if (uRainOn < 0.005) return 0.0;
-  if (uWeatherLUTOn > 0.5) {
-    vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
-    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) return textureLod(uWeatherLUT, uv, 0.0).b * 2.0;
+  float res = 0.0;
+  if (uQualityTier >= 0.5 && uRainOn >= 0.005) {
+    if (uWeatherLUTOn > 0.5) {
+      vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
+      if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+        res = textureLod(uWeatherLUT, uv, 0.0).b * 2.0;
+      }
+    } else {
+      float r = 0.0;
+      for (int i = 0; i < 8; i++) {
+        vec4 c = uRainCell[i];
+        if (c.w <= 0.005) continue;
+        float d = length(xz - c.xy) / max(c.z, 1.0);
+        r = max(r, c.w * (1.0 - smoothstep(0.26, 1.15, d)));
+      }
+      res = r;
+    }
   }
-  float r = 0.0;
-  for(int i=0;i<8;i++){ vec4 c = uRainCell[i]; if(c.w <= 0.005) continue; float d = length(xz - c.xy) / max(c.z, 1.0); r = max(r, c.w * (1.0 - smoothstep(0.26, 1.15, d))); }
-  return r;
+  return res;
 }
 /* ================= SMOG JAKARTA = MEDIUM FISIK BER-JANGKAR DUNIA (bukan overlay layar) =================
    Densitas ρ(x,y,z) = exp(-y/H) · N(x,z) · denyut hanyut angin. N = peta emisi yang dibake dari jalan OSM (koridor arteri/tol pekat) dikurangi
@@ -262,7 +284,7 @@ float rainAtFog(vec2 xz){
    (uFogMie, sudah dibobot golden hour) -> menghadap Matahari sore = oranye menyala, membelakangi = abu-cokelat. */
 uniform sampler2D uSmogTex; uniform vec4 uSmogP; uniform vec4 uSmogXf; uniform vec4 uSmogAdv; uniform vec4 uSmogCol;
 vec4 smogMedium(vec3 wp){
-  if (uSmogP.w < 0.5 || uSmog < 0.002) return vec4(0.0);
+  if (uQualityTier < 0.5 || uSmogP.w < 0.5 || uSmog < 0.002) return vec4(0.0);
   vec3 sd = isOrthographic ? -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(wp - cameraPosition);
   float H = uSmogP.x, y0 = max(wp.y, 0.0), k = -sd.y;
   float L = isOrthographic ? 1e5 : distance(cameraPosition, wp);
@@ -292,6 +314,13 @@ vec4 smogMedium(vec3 wp){
 }
 #endif`;
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  if (uQualityTier < 0.5) {
+    float dAbsL = uFogRef.y > 0.5 ? max(0.0, (vFogDepth - uFogRef.x)) / 1250.0 : 0.0;
+    float aerL = smoothstep(0.22, 1.55, dAbsL);
+    float fogHzL = exp(-max(vFogWorld.y, 0.0) / max(fogNear, 1.0));
+    float fogFactorL = clamp(uFogFar.x * (0.45 + 0.55 * fogHzL) + uFogFar.y * aerL * (0.35 + 0.65 * aerL) * (0.58 + 0.42 * fogHzL), 0.0, 0.44);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uFogFarCol, aerL), fogFactorL);
+  } else {
   /* [LUMINOUS CLOUD SHADOW + LOCALIZED RAIN MOOD TINT] Direct sun & ambient sudah diredam fisik SEBELUM shading; di sini hanya aksen sejuk tipis agar emissive lampu/jendela tetap menyala! */
   float _csFog = cloudShade(vFogWorld);
   { float csF = _csFog * mix(1.0, 0.28, uNight);
@@ -340,13 +369,14 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
     fogC += vec3(0.55, 0.68, 0.95) * uFlash * (0.08 + 0.24 * _fLoc);
   }
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogC, clamp(fogFactor, 0.0, min(0.72, max(0.0, 1.0 - _tMin))));
+  }
 #endif`;
 scene.fog = new THREE.Fog(0xcfc7b4, 70, 0.1);
 
 const GLSL_COMMON = `
 #define JAKSIM_CREATOR_0XNIHILIST 1
 #define HAS_HEIGHT_SH 1
-uniform float uTime; uniform float uNight; uniform float uWet; uniform float uRevZ; uniform vec3 uWind; uniform vec4 uPush; uniform vec4 uTrail[16]; uniform vec4 uTrailB; uniform vec3 uCamBack;
+uniform float uTime; uniform float uNight; uniform float uWet; uniform float uRevZ; uniform float uQualityTier; uniform vec3 uWind; uniform vec4 uPush; uniform vec4 uTrail[16]; uniform vec4 uTrailB; uniform vec3 uCamBack;
 uniform sampler2D uAOTex; uniform sampler2D uLampTex; uniform sampler2D uGreenTex; uniform sampler2D uGreenBlur; uniform vec4 uMapXf; uniform vec3 uHoverCol;
 uniform float uHour; uniform float uFrameJ; uniform float uHoverId; uniform float uHoverAmt; uniform float uHoverId2; uniform float uHoverAmt2; uniform sampler2D uLUTex; uniform sampler2D uSurfTex; uniform sampler2D uEnvSdfTex; uniform sampler2D uTerrainDemTex; uniform vec2 uIsqC; uniform float uSrcMode; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmbCol; uniform vec3 uSkyZenCol; uniform vec3 uSkyHorCol; uniform float uMoonK; uniform float uOvercast; uniform float uWindOn; uniform highp sampler2DArray uWindArr; uniform float uWindIdx0; uniform float uWindIdx1; uniform float uWindMix; uniform vec4 uWindAdv; uniform vec4 uWindPh; uniform vec4 uWindMeta;
 uniform sampler2D uWallPBR; uniform sampler2D uTilePBR; uniform sampler2D uInteriorAtlas; uniform sampler2D uWaterNormTex; uniform sampler2D uWaterReflTex; uniform mat4 uWaterReflMat; uniform float uWaterReflOn; uniform float uZoom; uniform float uPpm; uniform float uCel; uniform float uCelT; uniform vec2 uCamXZ; uniform float uCullR; uniform sampler2D uHeightTex;
@@ -354,68 +384,94 @@ uniform float uFlash; uniform vec3 uFlashPos; uniform float uSmog; uniform float
 uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
 uniform vec4 uRainCell[8];
 vec4 sampleWeatherLUT(vec2 xz){
-  if (uWeatherLUTOn > 0.5) {
+  vec4 res = vec4(0.0, 0.0, 0.0, uOvercast * 0.90);
+  if (uQualityTier >= 0.5 && uWeatherLUTOn > 0.5) {
     vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
-    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) return textureLod(uWeatherLUT, uv, 0.0);
+    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+      res = textureLod(uWeatherLUT, uv, 0.0);
+    }
   }
-  return vec4(0.0, 0.0, 0.0, uOvercast * 0.90);
+  return res;
 }
 float rainAt(vec2 xz){
-  if (uRainOn < 0.005) return 0.0;
-  if (uWeatherLUTOn > 0.5) {
-    vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
-    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) return textureLod(uWeatherLUT, uv, 0.0).b * 2.0;
+  float res = 0.0;
+  if (uQualityTier >= 0.5 && uRainOn >= 0.005) {
+    if (uWeatherLUTOn > 0.5) {
+      vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
+      if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+        res = textureLod(uWeatherLUT, uv, 0.0).b * 2.0;
+      }
+    } else {
+      float r = 0.0;
+      for (int i = 0; i < 8; i++) {
+        vec4 c = uRainCell[i];
+        if (c.w <= 0.005) continue;
+        float d = length(xz - c.xy) / max(c.z, 1.0);
+        r = max(r, c.w * (1.0 - smoothstep(0.28, 1.12, d)));
+      }
+      res = r;
+    }
   }
-  float r = 0.0;
-  for (int i = 0; i < 8; i++) {
-    vec4 c = uRainCell[i];
-    if (c.w <= 0.005) continue;
-    float d = length(xz - c.xy) / max(c.z, 1.0);
-    r = max(r, c.w * (1.0 - smoothstep(0.28, 1.12, d)));
-  }
-  return r;
+  return res;
 }
 /* [LOCALIZED WETNESS + RAIN WAKE] 1-fetch 128x128 World Weather LUT (textureLod vertex+fragment safe) with exact analytic fallback */
 float wetAt(vec2 xz){
-  if (uRainOn < 0.005 && uWet < 0.005 && uOvercast < 0.50) return 0.0;
-  if (uWeatherLUTOn > 0.5) {
-    vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
-    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) return textureLod(uWeatherLUT, uv, 0.0).g;
+  float res = 0.0;
+  if (uQualityTier >= 0.5 && (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50)) {
+    if (uWeatherLUTOn > 0.5) {
+      vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
+      if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+        res = textureLod(uWeatherLUT, uv, 0.0).g;
+      }
+    } else {
+      float rNow = rainAt(xz);
+      vec2 wDir = normalize(uWind.xy + vec2(1e-4, 0.0));
+      float rWake = rainAt(xz + wDir * 88.0) * 0.72;
+      float ovDamp = smoothstep(0.52, 0.90, uOvercast) * 0.34;
+      res = clamp(max(max(max(rNow * 1.25, rWake), uWet * 0.12), ovDamp), 0.0, 1.0);
+    }
   }
-  float rNow = rainAt(xz);
-  vec2 wDir = normalize(uWind.xy + vec2(1e-4, 0.0));
-  float rWake = rainAt(xz + wDir * 88.0) * 0.72;
-  float ovDamp = smoothstep(0.52, 0.90, uOvercast) * 0.34;
-  return clamp(max(max(max(rNow * 1.25, rWake), uWet * 0.12), ovDamp), 0.0, 1.0);
+  return res;
 }
 /* [REGIONAL OVERCAST & CLOUD TRANSMITTANCE] Single-source per-pixel storm dome darkening, sky-IBL occlusion, & sun transmittance */
 float overcastAt(vec2 xz){
-  if (uWeatherLUTOn > 0.5) {
-    vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
-    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) return max(textureLod(uWeatherLUT, uv, 0.0).a, uOvercast * 0.90);
+  float res = uOvercast * 0.90;
+  if (uQualityTier >= 0.5) {
+    if (uWeatherLUTOn > 0.5) {
+      vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
+      if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+        res = max(textureLod(uWeatherLUT, uv, 0.0).a, uOvercast * 0.90);
+      }
+    } else {
+      res = clamp(max(uOvercast, rainAt(xz) * 0.95), 0.0, 1.0);
+    }
   }
-  return clamp(max(uOvercast, rainAt(xz) * 0.95), 0.0, 1.0);
+  return res;
 }
 float skyOccAt(vec2 xz){
   return mix(1.0, 0.36, clamp(overcastAt(xz), 0.0, 1.0));
 }
 float sunTransAt(vec3 wp){
-  float cs = 0.0;
-  float ov = uOvercast * 0.88;
-  if (uWeatherLUTOn > 0.5) {
-    vec2 q = wp.xz + uSunDir.xz * ((240.0 - wp.y) / max(uSunDir.y, 0.22));
-    vec2 uvC = (q - uMapXf.xy) / uMapXf.zw;
-    if (uvC.x >= 0.0 && uvC.x <= 1.0 && uvC.y >= 0.0 && uvC.y <= 1.0) cs = textureLod(uWeatherLUT, uvC, 0.0).r;
-    vec2 uvW = (wp.xz - uMapXf.xy) / uMapXf.zw;
-    if (uvW.x >= 0.0 && uvW.x <= 1.0 && uvW.y >= 0.0 && uvW.y <= 1.0) {
-      vec4 wl = textureLod(uWeatherLUT, uvW, 0.0);
-      ov = max(ov, max(wl.a * 0.92, wl.b * 1.88));
+  float res = 1.0 - clamp(uOvercast * 0.75, 0.0, 0.93);
+  if (uQualityTier >= 0.5) {
+    float cs = 0.0;
+    float ov = uOvercast * 0.88;
+    if (uWeatherLUTOn > 0.5) {
+      vec2 q = wp.xz + uSunDir.xz * ((240.0 - wp.y) / max(uSunDir.y, 0.22));
+      vec2 uvC = (q - uMapXf.xy) / uMapXf.zw;
+      if (uvC.x >= 0.0 && uvC.x <= 1.0 && uvC.y >= 0.0 && uvC.y <= 1.0) cs = textureLod(uWeatherLUT, uvC, 0.0).r;
+      vec2 uvW = (wp.xz - uMapXf.xy) / uMapXf.zw;
+      if (uvW.x >= 0.0 && uvW.x <= 1.0 && uvW.y >= 0.0 && uvW.y <= 1.0) {
+        vec4 wl = textureLod(uWeatherLUT, uvW, 0.0);
+        ov = max(ov, max(wl.a * 0.92, wl.b * 1.88));
+      }
+    } else {
+      ov = max(ov, rainAt(wp.xz) * 0.95);
     }
-  } else {
-    ov = max(ov, rainAt(wp.xz) * 0.95);
+    float blk = max(cs * mix(0.65, 0.94, smoothstep(0.40, 0.84, max(cs, ov))), ov * 0.90);
+    res = 1.0 - clamp(blk, 0.0, 0.93);
   }
-  float blk = max(cs * mix(0.65, 0.94, smoothstep(0.40, 0.84, max(cs, ov))), ov * 0.90);
-  return 1.0 - clamp(blk, 0.0, 0.93);
+  return res;
 }
 /* Exact piecewise sRGB->Linear EOTF (hilangkan error 3.6x di nada gelap dari pow(2.2)!) */
 vec3 srgb(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
@@ -621,6 +677,9 @@ float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float
   #ifdef PROP_TIER
     return mix(1.0, shBilin(smap, sc.xy, mapSize, zr), shInt);
   #endif
+  if (uQualityTier < 0.5) {
+    return mix(1.0, shBilin(smap, sc.xy, mapSize, zr), shInt);
+  }
   vec2 tx = vec2(1.0) / mapSize;
   #ifdef WATER_STABLE_SH
     /* Animated water waves reject TAA history -> lock Vogel angle spatially so shadows on water NEVER flicker at 60Hz! */
@@ -1029,7 +1088,7 @@ function patch(mat, key, fn, opt) {
     }
     if (sh.fragmentShader.includes('#include <aomap_fragment>')) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
       {
-        if (uCel < 0.99) {
+        if (uCel < 0.99 && uQualityTier >= 0.5) {
           vec2 _mUv = mapUV(vWPos);
           float _ao2D = texture2D(uAOTex, _mUv).r;
           vec3 _albR = max(diffuseColor.rgb, vec3(0.03));

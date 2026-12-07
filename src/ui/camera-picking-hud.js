@@ -4,6 +4,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { animate, press } from 'motion';
 import { CITY_CONFIG } from '../config/city-config.js';
+import { QUALITY_ORDER } from '../core/capabilities.js';
 
 export function initCameraPickingHud(ctx) {
   const {
@@ -753,6 +754,21 @@ function setDayMode(v) {
   CITY_SCHED.update(ENV.hour);
 }
 if ($('#daym')) segInit('#daym', v => setDayMode(v));
+{
+  const qualEl = $('#qual');
+  if (qualEl) {
+    const initIdx = Math.max(0, QUALITY_ORDER.indexOf(CFG.quality || 'balanced'));
+    qualEl.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === initIdx)));
+    const setQualSeg = segInit('#qual', v => {
+      const name = QUALITY_ORDER[v] || 'balanced';
+      ctx.setQualityPreset?.(name, { persist: true });
+    });
+    ctx.syncQualityUI = (presetName) => {
+      const idx = QUALITY_ORDER.indexOf(presetName);
+      if (idx >= 0) setQualSeg(idx);
+    };
+  }
+}
 function setProj(v) {
   v = v ? 1 : 0; CAM.goal.proj = v;
   const b = $('#pjb'); if (b) b.setAttribute('aria-pressed', String(!!v));
